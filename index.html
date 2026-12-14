@@ -25,22 +25,31 @@ button.sec{background:#5a4430;color:#f3e6c8}
 button:disabled{opacity:.4}
 .overlay{position:fixed;inset:0;background:rgba(20,12,6,.86);display:none;align-items:safe center;justify-content:center;padding:18px;z-index:5;overflow-y:auto}
 .overlay.on{display:flex}
-.card{background:#3a2917;border:1px solid #6a4e30;border-radius:18px;padding:20px 18px;width:100%;max-width:380px}
-.card h1{margin:0 0 4px;font-size:22px}
+.card{background:#3a2917;border:1px solid #6a4e30;border-radius:16px;padding:12px 12px 12px;width:100%;max-width:380px}
+.card h1{margin:0 0 2px;font-size:20px}
+.card h1 small{font-size:12px;color:#cdb98f;font-weight:400}
 .card p.sub{margin:0 0 14px;font-size:13px;color:#cdb98f;line-height:1.45}
+.eng{margin:0 0 4px;font-size:11.5px;color:#f0c05a;line-height:1.3;min-height:15px}
+.r{display:flex;align-items:center;gap:8px;margin-top:7px}
+.r .lab{margin:0;width:58px;flex:none;font-size:13px;color:#cdb98f}
+.r .seg{flex:1}
+.sels{flex:1;display:flex;gap:5px;min-width:0}
+.hint{margin:3px 0 0 66px;font-size:11px;color:#cdb98f;line-height:1.3}
+.r2{display:flex;gap:8px;margin-top:12px}
 .lab{font-size:13px;color:#cdb98f;margin:12px 0 6px}
-.seg{display:flex;gap:8px}
-.seg button{background:#5a4430;color:#f3e6c8;min-height:48px;font-size:15px}
+.seg{display:flex;gap:5px}
+.seg button{background:#5a4430;color:#f3e6c8;min-height:38px;font-size:14px;padding:0 4px;border-radius:10px}
 .seg button.on{background:#e6c98a;color:#2b1d12}
-select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;background:#2b1d12;color:#f3e6c8;font:inherit;font-size:16px;padding:0 10px}
-.tog{width:100%;background:#5a4430;color:#f3e6c8;min-height:48px;font-size:15px}
+select{flex:1;min-width:0;min-height:38px;border-radius:10px;border:1px solid #6a4e30;background:#2b1d12;color:#f3e6c8;font:inherit;font-size:13px;padding:0 4px}
+.tog{flex:1;background:#5a4430;color:#f3e6c8;min-height:38px;font-size:14px;border-radius:10px}
 .tog.on{background:#e6c98a;color:#2b1d12}
 .tog.dim{opacity:.5}
 #rbar{flex:0 0 auto;display:none;gap:6px;padding:8px 12px 12px}
 #rbar.on{display:flex}
 #rbar button{padding:0 4px;font-size:17px}
 #bar.off{display:none}
-.go{margin-top:18px;width:100%;font-size:18px;min-height:56px;background:#f0c05a}
+.go{flex:2;font-size:17px;min-height:46px;background:#f0c05a}
+.r2 .tog{min-height:46px;font-size:15px}
 #result .card{text-align:center}
 #result h1{font-size:26px;margin-bottom:8px}
 #result .row{display:flex;gap:8px;margin-top:16px}
@@ -66,35 +75,22 @@ select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;ba
 
 <div id="setup" class="overlay on">
   <div class="card">
-    <h1>Honey의 외통장기 <small style="font-size:13px;color:#cdb98f;font-weight:400">v1.01</small></h1>
-    <p class="sub">한 수 12초 탐색 · 무르기 무제한 · 인터넷 없이도 실행됩니다.</p>
-    <p class="sub" id="engInfo" style="color:#f0c05a"></p>
-    <div class="lab">내 진영 (초가 선공)</div>
-    <div class="seg" id="segSide">
-      <button data-v="0" class="on">초 (楚) 선공</button>
-      <button data-v="1">한 (漢) 후공</button>
-    </div>
-    <div class="lab">내 위치</div>
-    <div class="seg" id="segPos">
-      <button data-v="1" class="on">위쪽</button>
-      <button data-v="0">아래쪽</button>
-    </div>
-    <div class="lab">내 상차림</div>
-    <select id="selMine"></select>
-    <div class="lab">AI 상차림</div>
-    <select id="selOpp"></select>
-    <div class="lab">빅장 (두 궁이 마주 볼 때)</div>
-    <div class="seg" id="segBik">
-      <button data-v="0" class="on">없음</button>
-      <button data-v="1">있음</button>
-      <button data-v="2">무관</button>
-    </div>
-    <p class="sub" id="bikNote" style="margin:6px 0 0"></p>
-    <div class="lab">특수 기능</div>
-    <button class="tog" id="bFirst">첫수지정: 꺼짐</button>
-    <p class="sub" id="firstNote" style="margin:6px 0 0">내가 한(漢)일 때만 적용됩니다. 켜면 AI(초)의 첫 수를 내가 직접 둡니다.</p>
-    <button class="go" id="bStart">대국 시작</button>
-    <button class="tog" id="bRep" style="margin-top:8px">복기 (직전판 다시 보기)</button>
+    <h1>Honey의 외통장기 <small>v1.02</small></h1>
+    <p class="eng" id="engInfo"></p>
+    <div class="r"><span class="lab">내 진영</span>
+      <div class="seg" id="segSide"><button data-v="0" class="on">초 선공</button><button data-v="1">한 후공</button></div></div>
+    <div class="r"><span class="lab">내 위치</span>
+      <div class="seg" id="segPos"><button data-v="1" class="on">위쪽</button><button data-v="0">아래쪽</button></div></div>
+    <div class="r"><span class="lab">생각시간</span>
+      <div class="seg" id="segTime"><button data-v="4">4초</button><button data-v="8">8초</button><button data-v="12" class="on">12초</button></div></div>
+    <div class="r"><span class="lab">빅장</span>
+      <div class="seg" id="segBik"><button data-v="0" class="on">없음</button><button data-v="1">있음</button><button data-v="2">무관</button></div></div>
+    <p class="hint" id="bikNote"></p>
+    <div class="r"><span class="lab">상차림</span>
+      <div class="sels"><select id="selMine"></select><select id="selOpp"></select></div></div>
+    <div class="r"><span class="lab">첫수지정</span><button class="tog" id="bFirst">꺼짐</button></div>
+    <p class="hint">한(漢) 선택 시에만 적용 · AI(초)의 첫 수를 내가 직접 둡니다</p>
+    <div class="r2"><button class="tog" id="bRep">복기</button><button class="go" id="bStart">대국 시작</button></div>
   </div>
 </div>
 
@@ -692,7 +688,7 @@ var CHARS = [['', '楚', '車', '包', '馬', '象', '士', '卒'], ['', '漢', 
 var RAD = [0, 0.47, 0.42, 0.42, 0.385, 0.385, 0.35, 0.33];
 var COLS = ['#0d6b3a', '#b3202a'];
 
-var userSide = 0, myForm = 2, oppForm = -1, firstPick = false, pickingFirst = false, bikSel = 0, posTop = true;
+var userSide = 0, myForm = 2, oppForm = -1, firstPick = false, pickingFirst = false, bikSel = 0, posTop = true, thinkSec = 12;
 var lastRec = null, curSaved = false, replaying = false, gSide = 0, gTop = true;
 var over = false, thinking = false, token = 0, thinkStart = 0, tmr = 0, aiDepth = 0, aiPhase = '';
 var selected = -1, selMoves = [], legalCache = [], lastMove = -1, flip = false;
@@ -701,12 +697,12 @@ var worker = null, workerOK = true;
 /* ---------- 설정 화면 ---------- */
 (function fill() {
   var a = $('selMine'), b = $('selOpp'), i;
-  for (i = 0; i < 4; i++) { a.add(new Option(NAMES[i], i)); }
-  b.add(new Option('랜덤', -1));
-  for (i = 0; i < 4; i++) { b.add(new Option(NAMES[i], i)); }
+  for (i = 0; i < 4; i++) { a.add(new Option('나 ' + NAMES[i], i)); }
+  b.add(new Option('AI 랜덤', -1));
+  for (i = 0; i < 4; i++) { b.add(new Option('AI ' + NAMES[i], i)); }
   try {
     var s = JSON.parse(localStorage.getItem('jg_set') || 'null');
-    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; firstPick = !!s.first; bikSel = s.bik | 0; if (s.pos !== undefined) posTop = !!s.pos; }
+    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; firstPick = !!s.first; bikSel = s.bik | 0; if (s.pos !== undefined) posTop = !!s.pos; if (s.tm) { thinkSec = s.tm | 0; THINK_MS = thinkSec * 1000; } }
     lastRec = JSON.parse(localStorage.getItem('jg_last') || 'null');
   } catch (e) {}
   if (!a.value) a.value = 2;
@@ -716,19 +712,26 @@ var worker = null, workerOK = true;
 function syncSeg() {
   var bs = $('segSide').children;
   for (var i = 0; i < bs.length; i++) bs[i].className = (+bs[i].getAttribute('data-v') === userSide) ? 'on' : '';
-  var bb = $('segBik').children, bn = ['마주 보는 수를 둘 수 없습니다 (빅장 상황이 생기지 않음)', '마주 보는 즉시 무승부로 끝납니다', '마주 봐도 승패와 상관없이 대국이 계속됩니다'];
+  var bb = $('segBik').children, bn = ['두 궁이 마주 보는 수는 둘 수 없음', '두 궁이 마주 보면 즉시 무승부', '마주 봐도 승패와 상관없이 계속'];
   for (var j = 0; j < bb.length; j++) bb[j].className = (+bb[j].getAttribute('data-v') === bikSel) ? 'on' : '';
   $('bikNote').textContent = bn[bikSel];
   var pp = $('segPos').children;
   for (var k = 0; k < pp.length; k++) pp[k].className = ((+pp[k].getAttribute('data-v') === 1) === posTop) ? 'on' : '';
   var t = $('bFirst');
-  t.textContent = '첫수지정: ' + (firstPick ? '켜짐' : '꺼짐');
+  t.textContent = firstPick ? '켜짐' : '꺼짐';
+  var tt = $('segTime').children;
+  for (var q = 0; q < tt.length; q++) tt[q].className = (+tt[q].getAttribute('data-v') === thinkSec) ? 'on' : '';
   t.className = 'tog' + (firstPick ? ' on' : '') + (userSide === 0 ? ' dim' : '');
 }
 $('segPos').addEventListener('click', function (e) {
   var v = e.target.getAttribute && e.target.getAttribute('data-v');
   if (v === null || v === undefined) return;
   posTop = (+v === 1); syncSeg();
+});
+$('segTime').addEventListener('click', function (e) {
+  var v = e.target.getAttribute && e.target.getAttribute('data-v');
+  if (v === null || v === undefined) return;
+  thinkSec = +v; THINK_MS = thinkSec * 1000; syncSeg();
 });
 $('segBik').addEventListener('click', function (e) {
   var v = e.target.getAttribute && e.target.getAttribute('data-v');
@@ -743,7 +746,7 @@ $('segSide').addEventListener('click', function (e) {
 });
 $('bStart').addEventListener('click', function () {
   myForm = +$('selMine').value; oppForm = +$('selOpp').value;
-  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm, first: firstPick, bik: bikSel, pos: posTop ? 1 : 0 })); } catch (e) {}
+  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm, first: firstPick, bik: bikSel, pos: posTop ? 1 : 0, tm: thinkSec })); } catch (e) {}
   $('setup').className = 'overlay';
   newGame();
 });
@@ -861,13 +864,13 @@ function uci(m) {
 var INI = '[janggi-nobik:janggi]\nbikjangRule = false\nflyingGeneral = true\n[janggi-free:janggi]\nbikjangRule = false\nflyingGeneral = false\n';
 var fsfVar = 'janggi-nobik', fsf = null, fsfState = 'none', fsfBusy = false, fsfDrain = false, fsfTk = 0, initFen = '';
 function setEng(t) { var el = $('engInfo'); if (el) el.textContent = t; }
-function fsfFail() { fsfState = 'failed'; setEng('내장 엔진으로 실행 중입니다.'); }
+function fsfFail() { fsfState = 'failed'; setEng('내장 엔진 사용 중'); }
 function loadFSF() {
   if (!self.crossOriginIsolated || !/^https?:/.test(location.protocol)) {
-    setEng(/^https?:/.test(location.protocol) ? '내장 엔진으로 실행 중입니다. (다시 열면 강력 엔진이 켜집니다)' : '내장 엔진으로 실행 중입니다. (https 주소로 열면 강력 엔진 사용)');
+    setEng(/^https?:/.test(location.protocol) ? '내장 엔진 사용 중 (다시 열면 강력 엔진)' : '내장 엔진 사용 중 (https 주소로 열면 강력 엔진)');
     return;
   }
-  fsfState = 'loading'; setEng('강력 엔진(Fairy-Stockfish) 불러오는 중…');
+  fsfState = 'loading'; setEng('강력 엔진 불러오는 중…');
   var s = document.createElement('script');
   s.src = 'stockfish.js';
   s.onerror = fsfFail;
@@ -893,7 +896,7 @@ function onFsfLine(line) {
   if (typeof line !== 'string') return;
   if (line === 'readyok') {
     if (fsfDrain) { fsfDrain = false; return; }
-    if (fsfState === 'loading') { fsfState = 'ready'; setEng('✔ 강력 엔진(Fairy-Stockfish) 준비 완료'); }
+    if (fsfState === 'loading') { fsfState = 'ready'; setEng('✔ 강력 엔진 준비 완료'); }
     return;
   }
   if (line.indexOf('info') === 0 && fsfBusy) {
