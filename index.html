@@ -55,7 +55,7 @@ select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;ba
 <div id="setup" class="overlay on">
   <div class="card">
     <h1>Honey의 외통장기</h1>
-    <p class="sub">한 수 12초 탐색 · 빅장 없음 · 무르기 무제한 · 인터넷 없이도 실행됩니다.</p>
+    <p class="sub">한 수 12초 탐색 · 무르기 무제한 · 인터넷 없이도 실행됩니다.</p>
     <p class="sub" id="engInfo" style="color:#f0c05a"></p>
     <div class="lab">내 진영 (초가 선공)</div>
     <div class="seg" id="segSide">
@@ -66,6 +66,13 @@ select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;ba
     <select id="selMine"></select>
     <div class="lab">AI 상차림</div>
     <select id="selOpp"></select>
+    <div class="lab">빅장 (두 궁이 마주 볼 때)</div>
+    <div class="seg" id="segBik">
+      <button data-v="0" class="on">없음</button>
+      <button data-v="1">있음</button>
+      <button data-v="2">무관</button>
+    </div>
+    <p class="sub" id="bikNote" style="margin:6px 0 0"></p>
     <div class="lab">특수 기능</div>
     <button class="tog" id="bFirst">첫수지정: 꺼짐</button>
     <p class="sub" id="firstNote" style="margin:6px 0 0">내가 한(漢)일 때만 적용됩니다. 켜면 AI(초)의 첫 수를 내가 직접 둡니다.</p>
@@ -383,7 +390,7 @@ function legalMoves(side) {
   for (var i = 0; i < n; i++) {
     var m = _lbuf[i];
     makeMove(m);
-    var ok = !attacked(kingPos[side], 1 - side) && !facing();
+    var ok = !attacked(kingPos[side], 1 - side) && !(bikMode === 0 && facing());
     unmake();
     if (ok) out.push(m);
   }
@@ -393,6 +400,7 @@ function legalMoves(side) {
 
 /* ===== 평가 ===== */
 var aiSide = 1;
+var bikMode = 0; // 0 없음(마주 보는 수 불가) 1 있음(마주 보면 무승부) 2 무관
 function evaluate() {
   var sc = 0, i, p, a, v, r, c, ek, d, w, b;
   var saC = 0, saH = 0;
@@ -459,8 +467,8 @@ function qsearch(alpha, beta, ply, qd) {
     if (bi !== i) { var tm = mv[i]; mv[i] = mv[bi]; mv[bi] = tm; var ts = sc[i]; sc[i] = sc[bi]; sc[bi] = ts; }
     m = mv[i];
     makeMove(m);
-    if (attacked(kingPos[me], 1 - me) || facing()) { unmake(); continue; }
-    var s = -qsearch(-beta, -alpha, ply + 1, qd + 1);
+    if (attacked(kingPos[me], 1 - me) || (bikMode === 0 && facing())) { unmake(); continue; }
+    var s = (bikMode === 1 && facing()) ? 0 : -qsearch(-beta, -alpha, ply + 1, qd + 1);
     unmake();
     if (stopFlag) return 0;
     if (s >= beta) return s;
@@ -515,12 +523,13 @@ function negamax(depth, alpha, beta, ply) {
     m = mv[i];
     var isCap = board[m % 90] !== 0;
     makeMove(m);
-    if (attacked(kingPos[me], 1 - me) || facing()) { unmake(); continue; }
+    if (attacked(kingPos[me], 1 - me) || (bikMode === 0 && facing())) { unmake(); continue; }
     legalCnt++;
     var gives = attacked(kingPos[stm], me);
     var ext = (gives && ply < MAXPLY - 6) ? 1 : 0;
     var score;
-    if (legalCnt === 1) score = -negamax(depth - 1 + ext, -beta, -alpha, ply + 1);
+    if (bikMode === 1 && facing()) score = 0;
+    else if (legalCnt === 1) score = -negamax(depth - 1 + ext, -beta, -alpha, ply + 1);
     else {
       var red = (depth >= 3 && legalCnt > 5 && !ext && !isCap && !inChk) ? 1 : 0;
       score = -negamax(depth - 1 + ext - red, -alpha - 1, -alpha, ply + 1);
@@ -558,12 +567,13 @@ var mateBudget = 0;
 function mateAtt(n) {
   if ((++nodes & 255) === 0 && Date.now() > deadline) stopFlag = true;
   if (stopFlag) return 0;
+  if (bikMode === 1 && facing()) return 0;
   var me = stm, opp = 1 - me;
   var moves = legalMoves(me);
   for (var i = 0; i < moves.length; i++) {
     var m = moves[i];
     makeMove(m);
-    if (!attacked(kingPos[opp], me)) { unmake(); continue; }
+    if (!attacked(kingPos[opp], me) || (bikMode === 1 && facing())) { unmake(); continue; }
     var replies = legalMoves(opp);
     if (replies.length === 0) { unmake(); return m; }
     if (n > 1) {
@@ -588,6 +598,11 @@ function think(ms, onProgress) {
   var t0 = Date.now();
   stopFlag = false; nodes = 0;
   var root = legalMoves(stm);
+  if (bikMode === 1 && root.length > 1) {   // AI는 스스로 빅장(무승부)을 만들지 않는다
+    var nb = [];
+    for (var z = 0; z < root.length; z++) { makeMove(root[z]); var bk = facing(); unmake(); if (!bk) nb.push(root[z]); }
+    if (nb.length) root = nb;
+  }
   if (root.length === 0) return { move: 0, score: -MATE, depth: 0 };
   if (root.length === 1) return { move: root[0], score: 0, depth: 0 };
   killers.fill(0);
@@ -659,7 +674,7 @@ var CHARS = [['', '楚', '車', '包', '馬', '象', '士', '卒'], ['', '漢', 
 var RAD = [0, 0.47, 0.42, 0.42, 0.385, 0.385, 0.35, 0.33];
 var COLS = ['#0d6b3a', '#b3202a'];
 
-var userSide = 0, myForm = 2, oppForm = -1, firstPick = false, pickingFirst = false;
+var userSide = 0, myForm = 2, oppForm = -1, firstPick = false, pickingFirst = false, bikSel = 0;
 var over = false, thinking = false, token = 0, thinkStart = 0, tmr = 0, aiDepth = 0, aiPhase = '';
 var selected = -1, selMoves = [], legalCache = [], lastMove = -1, flip = false;
 var worker = null, workerOK = true;
@@ -672,7 +687,7 @@ var worker = null, workerOK = true;
   for (i = 0; i < 4; i++) { b.add(new Option(NAMES[i], i)); }
   try {
     var s = JSON.parse(localStorage.getItem('jg_set') || 'null');
-    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; firstPick = !!s.first; }
+    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; firstPick = !!s.first; bikSel = s.bik | 0; }
   } catch (e) {}
   if (!a.value) a.value = 2;
   if (!b.value) b.value = -1;
@@ -681,10 +696,18 @@ var worker = null, workerOK = true;
 function syncSeg() {
   var bs = $('segSide').children;
   for (var i = 0; i < bs.length; i++) bs[i].className = (+bs[i].getAttribute('data-v') === userSide) ? 'on' : '';
+  var bb = $('segBik').children, bn = ['마주 보는 수를 둘 수 없습니다 (빅장 상황이 생기지 않음)', '마주 보는 즉시 무승부로 끝납니다', '마주 봐도 승패와 상관없이 대국이 계속됩니다'];
+  for (var j = 0; j < bb.length; j++) bb[j].className = (+bb[j].getAttribute('data-v') === bikSel) ? 'on' : '';
+  $('bikNote').textContent = bn[bikSel];
   var t = $('bFirst');
   t.textContent = '첫수지정: ' + (firstPick ? '켜짐' : '꺼짐');
   t.className = 'tog' + (firstPick ? ' on' : '') + (userSide === 0 ? ' dim' : '');
 }
+$('segBik').addEventListener('click', function (e) {
+  var v = e.target.getAttribute && e.target.getAttribute('data-v');
+  if (v === null || v === undefined) return;
+  bikSel = +v; syncSeg();
+});
 $('bFirst').addEventListener('click', function () { firstPick = !firstPick; syncSeg(); });
 $('segSide').addEventListener('click', function (e) {
   var v = e.target.getAttribute && e.target.getAttribute('data-v');
@@ -693,7 +716,7 @@ $('segSide').addEventListener('click', function (e) {
 });
 $('bStart').addEventListener('click', function () {
   myForm = +$('selMine').value; oppForm = +$('selOpp').value;
-  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm, first: firstPick })); } catch (e) {}
+  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm, first: firstPick, bik: bikSel })); } catch (e) {}
   $('setup').className = 'overlay';
   newGame();
 });
@@ -709,7 +732,7 @@ function makeWorker() {
   try {
     var src = ENG + "\nself.onmessage=function(e){var d=e.data;" +
       "if(d.type==='new'){ttClear();return;}" +
-      "if(d.type==='think'){initPosition(d.fc,d.fh);aiSide=d.ai;for(var i=0;i<d.moves.length;i++)makeMove(d.moves[i]);" +
+      "if(d.type==='think'){initPosition(d.fc,d.fh);aiSide=d.ai;bikMode=d.bik|0;for(var i=0;i<d.moves.length;i++)makeMove(d.moves[i]);" +
       "var r=think(d.time,function(f){self.postMessage({type:'p',phase:f.phase,depth:f.depth});});" +
       "self.postMessage({type:'done',tk:d.tk,move:r.move,score:r.score,depth:r.depth,mate:!!r.mate});}};";
     var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
@@ -729,6 +752,7 @@ function newGame() {
   cancelAI();
   var opp = oppForm < 0 ? ((Math.random() * 4) | 0) : oppForm;
   if (userSide === 0) { fcCur = myForm; fhCur = opp; } else { fhCur = myForm; fcCur = opp; }
+  bikMode = bikSel;
   initPosition(fcCur, fhCur);
   initFen = toFen();
   aiSide = 1 - userSide;
@@ -747,6 +771,15 @@ function afterMove() {
     legalCache = legalMoves(stm); over = false;
     setStatus('첫수지정 · AI(초)의 첫 수를 직접 두세요', 'think');
     draw(); return;
+  }
+  if (bikMode === 1 && facing()) {
+    over = true; legalCache = [];
+    setStatus('무승부 · 빅장', 'warn');
+    $('rTitle').textContent = '무승부';
+    $('rSub').textContent = '두 궁이 마주 보았습니다(빅장). 무르기로 되돌릴 수 있습니다.';
+    draw();
+    setTimeout(function () { if (over) $('result').className = 'overlay on'; }, 500);
+    return;
   }
   var L = legalMoves(stm);
   if (!L.length) {
@@ -794,8 +827,8 @@ function uci(m) {
   var f = (m / 90) | 0, t = m % 90;
   return 'abcdefghi'[COL[f]] + (10 - ROW[f]) + 'abcdefghi'[COL[t]] + (10 - ROW[t]);
 }
-var INI = '[janggi-nobik:janggi]\nbikjangRule = false\nflyingGeneral = true\n';
-var fsf = null, fsfState = 'none', fsfBusy = false, fsfDrain = false, fsfTk = 0, initFen = '';
+var INI = '[janggi-nobik:janggi]\nbikjangRule = false\nflyingGeneral = true\n[janggi-free:janggi]\nbikjangRule = false\nflyingGeneral = false\n';
+var fsfVar = 'janggi-nobik', fsf = null, fsfState = 'none', fsfBusy = false, fsfDrain = false, fsfTk = 0, initFen = '';
 function setEng(t) { var el = $('engInfo'); if (el) el.textContent = t; }
 function fsfFail() { fsfState = 'failed'; setEng('내장 엔진으로 실행 중입니다.'); }
 function loadFSF() {
@@ -851,7 +884,14 @@ function fsfThink(tk) {
   fsfTk = tk; fsfBusy = true;
   var mv = [], i;
   for (i = 0; i < sp; i++) mv.push(uci(stackM[i]));
-  var L = legalMoves(stm).map(uci);
+  var all = legalMoves(stm), keep = all;
+  if (bikMode === 1 && all.length > 1) {   // AI는 스스로 빅장(무승부)을 만들지 않음
+    keep = all.filter(function (x) { makeMove(x); var f = facing(); unmake(); return !f; });
+    if (!keep.length) keep = all;
+  }
+  var L = keep.map(uci);
+  var want = bikMode === 0 ? 'janggi-nobik' : 'janggi-free';
+  if (fsfVar !== want) { fsfVar = want; fsf.postMessage('setoption name UCI_Variant value ' + want); }
   fsf.postMessage('position fen ' + initFen + (mv.length ? ' moves ' + mv.join(' ') : ''));
   fsf.postMessage('go movetime ' + THINK_MS + ' searchmoves ' + L.join(' '));
 }
@@ -875,7 +915,7 @@ function builtinThink(tk) {
   var moves = Array.prototype.slice.call(stackM, 0, sp);
   if (workerOK && !worker) makeWorker();
   if (worker) {
-    worker.postMessage({ type: 'think', tk: tk, fc: fcCur, fh: fhCur, ai: aiSide, moves: moves, time: THINK_MS });
+    worker.postMessage({ type: 'think', tk: tk, fc: fcCur, fh: fhCur, ai: aiSide, bik: bikMode, moves: moves, time: THINK_MS });
   } else {
     setTimeout(function () { fallbackThink(tk); }, 60);
   }
