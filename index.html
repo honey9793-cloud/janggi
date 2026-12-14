@@ -23,7 +23,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:0 14px;m
 button:active{filter:brightness(.88)}
 button.sec{background:#5a4430;color:#f3e6c8}
 button:disabled{opacity:.4}
-.overlay{position:fixed;inset:0;background:rgba(20,12,6,.86);display:none;align-items:center;justify-content:center;padding:18px;z-index:5}
+.overlay{position:fixed;inset:0;background:rgba(20,12,6,.86);display:none;align-items:safe center;justify-content:center;padding:18px;z-index:5;overflow-y:auto}
 .overlay.on{display:flex}
 .card{background:#3a2917;border:1px solid #6a4e30;border-radius:18px;padding:20px 18px;width:100%;max-width:380px}
 .card h1{margin:0 0 4px;font-size:22px}
@@ -33,6 +33,9 @@ button:disabled{opacity:.4}
 .seg button{background:#5a4430;color:#f3e6c8;min-height:48px;font-size:15px}
 .seg button.on{background:#e6c98a;color:#2b1d12}
 select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;background:#2b1d12;color:#f3e6c8;font:inherit;font-size:16px;padding:0 10px}
+.tog{width:100%;background:#5a4430;color:#f3e6c8;min-height:48px;font-size:15px}
+.tog.on{background:#e6c98a;color:#2b1d12}
+.tog.dim{opacity:.5}
 .go{margin-top:18px;width:100%;font-size:18px;min-height:56px;background:#f0c05a}
 #result .card{text-align:center}
 #result h1{font-size:26px;margin-bottom:8px}
@@ -63,6 +66,9 @@ select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;ba
     <select id="selMine"></select>
     <div class="lab">AI 상차림</div>
     <select id="selOpp"></select>
+    <div class="lab">특수 기능</div>
+    <button class="tog" id="bFirst">첫수지정: 꺼짐</button>
+    <p class="sub" id="firstNote" style="margin:6px 0 0">내가 한(漢)일 때만 적용됩니다. 켜면 AI(초)의 첫 수를 내가 직접 둡니다.</p>
     <button class="go" id="bStart">대국 시작</button>
   </div>
 </div>
@@ -653,7 +659,7 @@ var CHARS = [['', '楚', '車', '包', '馬', '象', '士', '卒'], ['', '漢', 
 var RAD = [0, 0.47, 0.42, 0.42, 0.385, 0.385, 0.35, 0.33];
 var COLS = ['#0d6b3a', '#b3202a'];
 
-var userSide = 0, myForm = 2, oppForm = -1;
+var userSide = 0, myForm = 2, oppForm = -1, firstPick = false, pickingFirst = false;
 var over = false, thinking = false, token = 0, thinkStart = 0, tmr = 0, aiDepth = 0, aiPhase = '';
 var selected = -1, selMoves = [], legalCache = [], lastMove = -1, flip = false;
 var worker = null, workerOK = true;
@@ -666,7 +672,7 @@ var worker = null, workerOK = true;
   for (i = 0; i < 4; i++) { b.add(new Option(NAMES[i], i)); }
   try {
     var s = JSON.parse(localStorage.getItem('jg_set') || 'null');
-    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; }
+    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; firstPick = !!s.first; }
   } catch (e) {}
   if (!a.value) a.value = 2;
   if (!b.value) b.value = -1;
@@ -675,7 +681,11 @@ var worker = null, workerOK = true;
 function syncSeg() {
   var bs = $('segSide').children;
   for (var i = 0; i < bs.length; i++) bs[i].className = (+bs[i].getAttribute('data-v') === userSide) ? 'on' : '';
+  var t = $('bFirst');
+  t.textContent = '첫수지정: ' + (firstPick ? '켜짐' : '꺼짐');
+  t.className = 'tog' + (firstPick ? ' on' : '') + (userSide === 0 ? ' dim' : '');
 }
+$('bFirst').addEventListener('click', function () { firstPick = !firstPick; syncSeg(); });
 $('segSide').addEventListener('click', function (e) {
   var v = e.target.getAttribute && e.target.getAttribute('data-v');
   if (v === null || v === undefined) return;
@@ -683,7 +693,7 @@ $('segSide').addEventListener('click', function (e) {
 });
 $('bStart').addEventListener('click', function () {
   myForm = +$('selMine').value; oppForm = +$('selOpp').value;
-  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm })); } catch (e) {}
+  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm, first: firstPick })); } catch (e) {}
   $('setup').className = 'overlay';
   newGame();
 });
@@ -724,6 +734,7 @@ function newGame() {
   aiSide = 1 - userSide;
   flip = userSide === 0;   // 내 말이 항상 위쪽(글자는 모두 정방향)
   lastMove = -1; over = false; selected = -1; selMoves = [];
+  pickingFirst = (userSide === 1 && firstPick);
   if (worker) worker.postMessage({ type: 'new' });
   resize();
   afterMove();
@@ -732,6 +743,11 @@ function setStatus(t, cls) { var el = $('top'); el.textContent = t; el.className
 var SIDE = ['초(楚)', '한(漢)'];
 
 function afterMove() {
+  if (pickingFirst) {
+    legalCache = legalMoves(stm); over = false;
+    setStatus('첫수지정 · AI(초)의 첫 수를 직접 두세요', 'think');
+    draw(); return;
+  }
   var L = legalMoves(stm);
   if (!L.length) {
     over = true; legalCache = [];
@@ -890,15 +906,19 @@ function onAIDone(res, tk) {
 }
 
 function undo() {
-  var minSp = userSide === 1 ? 1 : 0;
+  var fpa = (userSide === 1 && firstPick);
+  var minSp = (userSide === 1 && !fpa) ? 1 : 0;
+  if (pickingFirst) return;
   if (thinking) {
     if (sp - 1 < minSp) return;
     cancelAI(); unmake();
   } else {
     var n = (stm === userSide) ? 2 : 1;
+    if (fpa && sp === 1 && stm === userSide) n = 1;
     if (sp - n < minSp) return;
     for (var i = 0; i < n; i++) unmake();
   }
+  pickingFirst = fpa && sp === 0;
   over = false; selected = -1; selMoves = [];
   lastMove = sp > 0 ? stackM[sp - 1] : -1;
   $('result').className = 'overlay';
@@ -908,7 +928,8 @@ function undo() {
 /* ---------- 입력 ---------- */
 var cv = $('cv'), ctx = cv.getContext('2d'), cell = 40, dpr = 1;
 cv.addEventListener('pointerdown', function (e) {
-  if (thinking || over || stm !== userSide) return;
+  var ctrl = pickingFirst ? 0 : userSide;
+  if (thinking || over || stm !== ctrl) return;
   var rc = cv.getBoundingClientRect();
   var c = Math.floor((e.clientX - rc.left) / cell), r = Math.floor((e.clientY - rc.top) / cell);
   if (flip) { r = 9 - r; c = 8 - c; }
@@ -917,10 +938,11 @@ cv.addEventListener('pointerdown', function (e) {
   if (selected >= 0 && selMoves.indexOf(i) >= 0) {
     var m = selected * 90 + i;
     makeMove(m); lastMove = m; selected = -1; selMoves = [];
+    pickingFirst = false;
     draw(); afterMove();
     return;
   }
-  var p = board[i] * (userSide === 0 ? 1 : -1);
+  var p = board[i] * (ctrl === 0 ? 1 : -1);
   if (p > 0 && i !== selected) {
     selected = i;
     selMoves = legalCache.filter(function (m) { return ((m / 90) | 0) === i; }).map(function (m) { return m % 90; });
