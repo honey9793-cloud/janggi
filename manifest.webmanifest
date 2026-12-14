@@ -1,6 +1,6 @@
 {
-  "name": "장기 · 외통수 AI",
-  "short_name": "장기",
+  "name": "Honey의 외통장기",
+  "short_name": "Honey 장기",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

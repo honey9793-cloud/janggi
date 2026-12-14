@@ -1,4 +1,4 @@
-# 장기 · 외통수 AI
+# Honey의 외통장기
 
 모바일 크롬용 장기 프로그램. 초/한 선택, 상차림 선택, 무르기 무제한, 빅장 없음.
 AI는 Fairy-Stockfish(GPL-3.0, https://github.com/fairy-stockfish/fairy-stockfish.wasm)를 사용하며,
