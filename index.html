@@ -722,7 +722,7 @@ function newGame() {
   initPosition(fcCur, fhCur);
   initFen = toFen();
   aiSide = 1 - userSide;
-  flip = userSide === 1;
+  flip = userSide === 0;   // 내 말이 항상 위쪽(글자는 모두 정방향)
   lastMove = -1; over = false; selected = -1; selMoves = [];
   if (worker) worker.postMessage({ type: 'new' });
   resize();
