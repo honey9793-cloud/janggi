@@ -36,6 +36,10 @@ select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;ba
 .tog{width:100%;background:#5a4430;color:#f3e6c8;min-height:48px;font-size:15px}
 .tog.on{background:#e6c98a;color:#2b1d12}
 .tog.dim{opacity:.5}
+#rbar{flex:0 0 auto;display:none;gap:6px;padding:8px 12px 12px}
+#rbar.on{display:flex}
+#rbar button{padding:0 4px;font-size:17px}
+#bar.off{display:none}
 .go{margin-top:18px;width:100%;font-size:18px;min-height:56px;background:#f0c05a}
 #result .card{text-align:center}
 #result h1{font-size:26px;margin-bottom:8px}
@@ -46,6 +50,14 @@ select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;ba
 <div id="app">
   <div id="top">장기</div>
   <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="rbar">
+    <button id="pFirst" class="sec">⏮</button>
+    <button id="pPrev" class="sec">◀</button>
+    <button id="pAuto" class="sec">▶ 자동</button>
+    <button id="pNext" class="sec">▶</button>
+    <button id="pLast" class="sec">⏭</button>
+    <button id="pClose">닫기</button>
+  </div>
   <div id="bar">
     <button id="bUndo" class="sec">↶ 무르기</button>
     <button id="bNew" class="sec">새 게임</button>
@@ -54,13 +66,18 @@ select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;ba
 
 <div id="setup" class="overlay on">
   <div class="card">
-    <h1>Honey의 외통장기</h1>
+    <h1>Honey의 외통장기 <small style="font-size:13px;color:#cdb98f;font-weight:400">v1.01</small></h1>
     <p class="sub">한 수 12초 탐색 · 무르기 무제한 · 인터넷 없이도 실행됩니다.</p>
     <p class="sub" id="engInfo" style="color:#f0c05a"></p>
     <div class="lab">내 진영 (초가 선공)</div>
     <div class="seg" id="segSide">
       <button data-v="0" class="on">초 (楚) 선공</button>
       <button data-v="1">한 (漢) 후공</button>
+    </div>
+    <div class="lab">내 위치</div>
+    <div class="seg" id="segPos">
+      <button data-v="1" class="on">위쪽</button>
+      <button data-v="0">아래쪽</button>
     </div>
     <div class="lab">내 상차림</div>
     <select id="selMine"></select>
@@ -77,6 +94,7 @@ select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;ba
     <button class="tog" id="bFirst">첫수지정: 꺼짐</button>
     <p class="sub" id="firstNote" style="margin:6px 0 0">내가 한(漢)일 때만 적용됩니다. 켜면 AI(초)의 첫 수를 내가 직접 둡니다.</p>
     <button class="go" id="bStart">대국 시작</button>
+    <button class="tog" id="bRep" style="margin-top:8px">복기 (직전판 다시 보기)</button>
   </div>
 </div>
 
@@ -88,7 +106,7 @@ select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;ba
       <button id="rUndo" class="sec">↶ 무르기</button>
       <button id="rNew">새 게임</button>
     </div>
-    <div class="row"><button id="rClose" class="sec">판 보기</button></div>
+    <div class="row"><button id="rClose" class="sec">판 보기</button><button id="rRep" class="sec">복기</button></div>
   </div>
 </div>
 
@@ -674,7 +692,8 @@ var CHARS = [['', '楚', '車', '包', '馬', '象', '士', '卒'], ['', '漢', 
 var RAD = [0, 0.47, 0.42, 0.42, 0.385, 0.385, 0.35, 0.33];
 var COLS = ['#0d6b3a', '#b3202a'];
 
-var userSide = 0, myForm = 2, oppForm = -1, firstPick = false, pickingFirst = false, bikSel = 0;
+var userSide = 0, myForm = 2, oppForm = -1, firstPick = false, pickingFirst = false, bikSel = 0, posTop = true;
+var lastRec = null, curSaved = false, replaying = false, gSide = 0, gTop = true;
 var over = false, thinking = false, token = 0, thinkStart = 0, tmr = 0, aiDepth = 0, aiPhase = '';
 var selected = -1, selMoves = [], legalCache = [], lastMove = -1, flip = false;
 var worker = null, workerOK = true;
@@ -687,7 +706,8 @@ var worker = null, workerOK = true;
   for (i = 0; i < 4; i++) { b.add(new Option(NAMES[i], i)); }
   try {
     var s = JSON.parse(localStorage.getItem('jg_set') || 'null');
-    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; firstPick = !!s.first; bikSel = s.bik | 0; }
+    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; firstPick = !!s.first; bikSel = s.bik | 0; if (s.pos !== undefined) posTop = !!s.pos; }
+    lastRec = JSON.parse(localStorage.getItem('jg_last') || 'null');
   } catch (e) {}
   if (!a.value) a.value = 2;
   if (!b.value) b.value = -1;
@@ -699,10 +719,17 @@ function syncSeg() {
   var bb = $('segBik').children, bn = ['마주 보는 수를 둘 수 없습니다 (빅장 상황이 생기지 않음)', '마주 보는 즉시 무승부로 끝납니다', '마주 봐도 승패와 상관없이 대국이 계속됩니다'];
   for (var j = 0; j < bb.length; j++) bb[j].className = (+bb[j].getAttribute('data-v') === bikSel) ? 'on' : '';
   $('bikNote').textContent = bn[bikSel];
+  var pp = $('segPos').children;
+  for (var k = 0; k < pp.length; k++) pp[k].className = ((+pp[k].getAttribute('data-v') === 1) === posTop) ? 'on' : '';
   var t = $('bFirst');
   t.textContent = '첫수지정: ' + (firstPick ? '켜짐' : '꺼짐');
   t.className = 'tog' + (firstPick ? ' on' : '') + (userSide === 0 ? ' dim' : '');
 }
+$('segPos').addEventListener('click', function (e) {
+  var v = e.target.getAttribute && e.target.getAttribute('data-v');
+  if (v === null || v === undefined) return;
+  posTop = (+v === 1); syncSeg();
+});
 $('segBik').addEventListener('click', function (e) {
   var v = e.target.getAttribute && e.target.getAttribute('data-v');
   if (v === null || v === undefined) return;
@@ -716,11 +743,11 @@ $('segSide').addEventListener('click', function (e) {
 });
 $('bStart').addEventListener('click', function () {
   myForm = +$('selMine').value; oppForm = +$('selOpp').value;
-  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm, first: firstPick, bik: bikSel })); } catch (e) {}
+  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm, first: firstPick, bik: bikSel, pos: posTop ? 1 : 0 })); } catch (e) {}
   $('setup').className = 'overlay';
   newGame();
 });
-$('bNew').addEventListener('click', function () { cancelAI(); $('result').className = 'overlay'; $('setup').className = 'overlay on'; });
+$('bNew').addEventListener('click', function () { cancelAI(); if (sp > 0 && !curSaved && !replaying) saveRec('중단한 대국'); $('result').className = 'overlay'; $('setup').className = 'overlay on'; });
 $('rNew').addEventListener('click', function () { $('result').className = 'overlay'; $('setup').className = 'overlay on'; });
 $('rClose').addEventListener('click', function () { $('result').className = 'overlay'; });
 $('bUndo').addEventListener('click', undo);
@@ -750,13 +777,15 @@ function makeWorker() {
 var fcCur = 2, fhCur = 2;
 function newGame() {
   cancelAI();
+  if (sp > 0 && !curSaved) saveRec('중단한 대국');
+  curSaved = false; gSide = userSide; gTop = posTop;
   var opp = oppForm < 0 ? ((Math.random() * 4) | 0) : oppForm;
   if (userSide === 0) { fcCur = myForm; fhCur = opp; } else { fhCur = myForm; fcCur = opp; }
   bikMode = bikSel;
   initPosition(fcCur, fhCur);
   initFen = toFen();
   aiSide = 1 - userSide;
-  flip = userSide === 0;   // 내 말이 항상 위쪽(글자는 모두 정방향)
+  flip = calcFlip(gSide, gTop);   // 글자는 항상 정방향, 판 위치만 선택
   lastMove = -1; over = false; selected = -1; selMoves = [];
   pickingFirst = (userSide === 1 && firstPick);
   if (worker) worker.postMessage({ type: 'new' });
@@ -777,6 +806,7 @@ function afterMove() {
     setStatus('무승부 · 빅장', 'warn');
     $('rTitle').textContent = '무승부';
     $('rSub').textContent = '두 궁이 마주 보았습니다(빅장). 무르기로 되돌릴 수 있습니다.';
+    saveRec('무승부 (빅장)');
     draw();
     setTimeout(function () { if (over) $('result').className = 'overlay on'; }, 500);
     return;
@@ -786,6 +816,7 @@ function afterMove() {
     over = true; legalCache = [];
     var win = 1 - stm, mate = inCheck(stm);
     var userWon = win === userSide;
+    saveRec(userWon ? '내 승리' : (mate ? 'AI 승리 (외통수)' : 'AI 승리'));
     setStatus(userWon ? '🎉 당신의 승리!' : 'AI 승리', 'warn');
     $('rTitle').textContent = userWon ? '🎉 승리!' : (mate ? '외통수!' : '패배');
     $('rSub').textContent = userWon ? '외통수를 만들었습니다. 대단합니다.' : (mate ? 'AI가 외통수를 만들었습니다. 무르기로 다시 도전할 수 있습니다.' : '둘 수 있는 수가 없습니다.');
@@ -959,17 +990,80 @@ function undo() {
     for (var i = 0; i < n; i++) unmake();
   }
   pickingFirst = fpa && sp === 0;
-  over = false; selected = -1; selMoves = [];
+  over = false; curSaved = false; selected = -1; selMoves = [];
   lastMove = sp > 0 ? stackM[sp - 1] : -1;
   $('result').className = 'overlay';
   afterMove();
 }
 
+/* ---------- 복기 (직전판) ---------- */
+function calcFlip(side, top) { return (side === 0) === top; }
+function saveRec(res) {
+  var mv = Array.prototype.slice.call(stackM, 0, sp);
+  if (!mv.length) return;
+  lastRec = { fc: fcCur, fh: fhCur, moves: mv, side: gSide, top: gTop, res: res };
+  curSaved = true;
+  try { localStorage.setItem('jg_last', JSON.stringify(lastRec)); } catch (e) {}
+  updRepBtn();
+}
+function updRepBtn() { $('bRep').disabled = !lastRec; $('rRep').disabled = !lastRec; }
+var snap = null, repFrom = '', repTimer = 0;
+function repShow() {
+  var n = lastRec.moves.length;
+  lastMove = sp > 0 ? stackM[sp - 1] : -1;
+  setStatus('복기 ' + sp + ' / ' + n + '수' + (sp === n ? ' · ' + lastRec.res : ''), '');
+  draw();
+}
+function repGo(k) {
+  var n = lastRec.moves.length;
+  k = Math.max(0, Math.min(n, k));
+  while (sp > k) unmake();
+  while (sp < k) makeMove(lastRec.moves[sp]);
+  repShow();
+}
+function repStop() { clearInterval(repTimer); repTimer = 0; $('pAuto').textContent = '▶ 자동'; }
+function openReplay(from) {
+  if (!lastRec) return;
+  cancelAI();
+  snap = { fc: fcCur, fh: fhCur, moves: Array.prototype.slice.call(stackM, 0, sp), flip: flip, last: lastMove,
+           txt: $('top').textContent, cls: $('top').className, sel: selected };
+  repFrom = from; replaying = true; selected = -1; selMoves = [];
+  $('setup').className = 'overlay'; $('result').className = 'overlay';
+  $('bar').className = 'off'; $('rbar').className = 'on';
+  flip = calcFlip(lastRec.side, lastRec.top);
+  initPosition(lastRec.fc, lastRec.fh);
+  resize(); repGo(0);
+}
+function closeReplay() {
+  repStop();
+  initPosition(snap.fc, snap.fh);
+  for (var i = 0; i < snap.moves.length; i++) makeMove(snap.moves[i]);
+  flip = snap.flip; lastMove = snap.last; replaying = false; selected = -1; selMoves = [];
+  $('bar').className = ''; $('rbar').className = '';
+  setStatus(snap.txt, snap.cls);
+  $(repFrom === 'result' ? 'result' : 'setup').className = 'overlay on';
+  resize();
+}
+$('bRep').addEventListener('click', function () { openReplay('setup'); });
+$('rRep').addEventListener('click', function () { openReplay('result'); });
+$('pClose').addEventListener('click', closeReplay);
+$('pFirst').addEventListener('click', function () { repStop(); repGo(0); });
+$('pLast').addEventListener('click', function () { repStop(); repGo(lastRec.moves.length); });
+$('pPrev').addEventListener('click', function () { repStop(); repGo(sp - 1); });
+$('pNext').addEventListener('click', function () { repStop(); repGo(sp + 1); });
+$('pAuto').addEventListener('click', function () {
+  if (repTimer) { repStop(); return; }
+  if (sp >= lastRec.moves.length) repGo(0);
+  $('pAuto').textContent = '⏸ 멈춤';
+  repTimer = setInterval(function () { if (sp >= lastRec.moves.length) { repStop(); return; } repGo(sp + 1); }, 900);
+});
+updRepBtn();
+
 /* ---------- 입력 ---------- */
 var cv = $('cv'), ctx = cv.getContext('2d'), cell = 40, dpr = 1;
 cv.addEventListener('pointerdown', function (e) {
   var ctrl = pickingFirst ? 0 : userSide;
-  if (thinking || over || stm !== ctrl) return;
+  if (replaying || thinking || over || stm !== ctrl) return;
   var rc = cv.getBoundingClientRect();
   var c = Math.floor((e.clientX - rc.left) / cell), r = Math.floor((e.clientY - rc.top) / cell);
   if (flip) { r = 9 - r; c = 8 - c; }
