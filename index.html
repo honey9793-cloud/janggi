@@ -13,7 +13,19 @@
 html,body{margin:0;height:100%;background:#2b1d12;color:#f3e6c8;font-family:-apple-system,'Noto Sans KR','Noto Sans CJK KR','Malgun Gothic',sans-serif;overscroll-behavior:none;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #app{display:flex;flex-direction:column;height:100dvh;height:100svh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 @supports (height:100dvh){#app{height:100dvh}}
-#top{flex:0 0 auto;min-height:48px;display:flex;align-items:center;justify-content:center;padding:6px 12px;font-size:17px;font-weight:700;text-align:center;letter-spacing:.2px}
+#hud{flex:0 0 auto;padding:6px 10px 0;text-align:center}
+#tTotal{font-size:12px;color:#cdb98f}
+#tTotal b{font-size:19px;color:#f3e6c8;font-variant-numeric:tabular-nums;margin-left:4px}
+.hrow{display:flex;gap:8px;margin-top:4px}
+.hside{flex:1;min-width:0;background:#3a2917;border:1px solid #5a4430;border-radius:12px;padding:4px 8px 5px;text-align:left}
+.hside.act{border-color:#f0c05a;box-shadow:0 0 0 1px #f0c05a inset}
+.hside .t{display:flex;justify-content:space-between;align-items:baseline}
+.hside .who{font-size:12px;color:#cdb98f}
+.hside .clk{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.hside .cap{margin-top:1px;font-size:15px;font-weight:700;line-height:1.35;min-height:20px;font-family:"Noto Serif CJK KR","Noto Serif KR","Noto Serif CJK SC","Malgun Gothic",serif}
+.hside .cap span{margin-right:5px;white-space:nowrap}
+.hside .cap small{font-size:11px;color:#cdb98f;font-weight:400;font-family:inherit}
+#top{flex:0 0 auto;min-height:40px;display:flex;align-items:center;justify-content:center;padding:4px 12px;font-size:16px;font-weight:700;text-align:center;letter-spacing:.2px}
 #top.warn{color:#ff8a7a}
 #top.think{color:#ffd780}
 #stage{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
@@ -57,6 +69,13 @@ select{flex:1;min-width:0;min-height:38px;border-radius:10px;border:1px solid #6
 </head>
 <body>
 <div id="app">
+  <div id="hud">
+    <div id="tTotal">⏱ 전체 시간<b id="tTot">00:00</b></div>
+    <div class="hrow">
+      <div class="hside" id="hAI"><div class="t"><span class="who">AI</span><span class="clk" id="tAI">00:00</span></div><div class="cap" id="capAI"></div></div>
+      <div class="hside" id="hMe"><div class="t"><span class="who">나</span><span class="clk" id="tMe">00:00</span></div><div class="cap" id="capMe"></div></div>
+    </div>
+  </div>
   <div id="top">장기</div>
   <div id="stage"><canvas id="cv"></canvas></div>
   <div id="rbar">
@@ -750,7 +769,7 @@ $('bStart').addEventListener('click', function () {
   $('setup').className = 'overlay';
   newGame();
 });
-$('bNew').addEventListener('click', function () { cancelAI(); if (sp > 0 && !curSaved && !replaying) saveRec('중단한 대국'); $('result').className = 'overlay'; $('setup').className = 'overlay on'; });
+$('bNew').addEventListener('click', function () { cancelAI(); if (sp > 0 && !curSaved && !replaying) saveRec('중단한 대국'); gameOn = false; $('result').className = 'overlay'; $('setup').className = 'overlay on'; });
 $('rNew').addEventListener('click', function () { $('result').className = 'overlay'; $('setup').className = 'overlay on'; });
 $('rClose').addEventListener('click', function () { $('result').className = 'overlay'; });
 $('bUndo').addEventListener('click', undo);
@@ -782,6 +801,7 @@ function newGame() {
   cancelAI();
   if (sp > 0 && !curSaved) saveRec('중단한 대국');
   curSaved = false; gSide = userSide; gTop = posTop;
+  msAI = 0; msMe = 0; lastTick = Date.now(); gameOn = true;
   var opp = oppForm < 0 ? ((Math.random() * 4) | 0) : oppForm;
   if (userSide === 0) { fcCur = myForm; fhCur = opp; } else { fhCur = myForm; fcCur = opp; }
   bikMode = bikSel;
@@ -1062,6 +1082,43 @@ $('pAuto').addEventListener('click', function () {
 });
 updRepBtn();
 
+/* ---------- 시계 · 따낸 말 ---------- */
+var msAI = 0, msMe = 0, lastTick = Date.now(), gameOn = false;
+function fmt(ms) {
+  var t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sc = t % 60;
+  var z = function (n) { return (n < 10 ? '0' : '') + n; };
+  return (h ? h + ':' : '') + z(m) + ':' + z(sc);
+}
+function capHtml(list, capSide) {
+  if (!list.length) return '<small>—</small>';
+  var cnt = {}, pts = 0, i, out = '';
+  for (i = 0; i < list.length; i++) { var a = Math.abs(list[i]); cnt[a] = (cnt[a] || 0) + 1; pts += VAL[a] === undefined ? 0 : (a === 1 ? 0 : VAL[a] / 10); }
+  [2, 3, 4, 5, 6, 7, 1].forEach(function (t) {
+    if (cnt[t]) out += '<span style="color:' + COLS[1 - capSide] + '">' + CHARS[1 - capSide][t] + (cnt[t] > 1 ? '×' + cnt[t] : '') + '</span>';
+  });
+  return out + '<small>+' + pts + '점</small>';
+}
+function updCaps() {
+  var us = replaying && lastRec ? lastRec.side : userSide, by = [[], []], i;
+  for (i = 0; i < sp; i++) if (stackC[i]) by[i & 1].push(stackC[i]);
+  $('capAI').innerHTML = capHtml(by[1 - us], 1 - us);
+  $('capMe').innerHTML = capHtml(by[us], us);
+}
+function updClocks() {
+  $('tAI').textContent = fmt(msAI); $('tMe').textContent = fmt(msMe); $('tTot').textContent = fmt(msAI + msMe);
+  var meTurn = gameOn && !over && !replaying && !pickingFirst && stm === userSide;
+  var aiTurn = gameOn && !over && !replaying && !pickingFirst && stm !== userSide;
+  $('hMe').className = 'hside' + (meTurn ? ' act' : '');
+  $('hAI').className = 'hside' + (aiTurn ? ' act' : '');
+}
+setInterval(function () {
+  var now = Date.now(), dt = Math.min(now - lastTick, 2000); lastTick = now;
+  if (gameOn && !over && !replaying && !pickingFirst && !document.hidden) {
+    if (stm === userSide) msMe += dt; else msAI += dt;
+  }
+  updClocks();
+}, 250);
+
 /* ---------- 입력 ---------- */
 var cv = $('cv'), ctx = cv.getContext('2d'), cell = 40, dpr = 1;
 cv.addEventListener('pointerdown', function (e) {
@@ -1162,6 +1219,7 @@ function draw() {
     if (board[to]) { ctx.arc(qq[0], qq[1], cell * .46, 0, 7); ctx.strokeStyle = '#e0261c'; ctx.lineWidth = Math.max(3, cell / 10); ctx.stroke(); }
     else { ctx.arc(qq[0], qq[1], cell * .15, 0, 7); ctx.fillStyle = 'rgba(20,130,60,.85)'; ctx.fill(); }
   }
+  updCaps();
 }
 
 /* ---------- 시작 ---------- */
