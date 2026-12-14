@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#2b1d12">
+<meta name="mobile-web-app-capable" content="yes">
+<title>장기 · 외통수 AI</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='20,4 44,4 60,20 60,44 44,60 20,60 4,44 4,20' fill='%23f4e2b8' stroke='%230d6b3a' stroke-width='5'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%230d6b3a' font-family='serif'%3E%E6%A5%9A%3C/text%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#2b1d12;color:#f3e6c8;font-family:-apple-system,'Noto Sans KR','Noto Sans CJK KR','Malgun Gothic',sans-serif;overscroll-behavior:none;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#app{display:flex;flex-direction:column;height:100dvh;height:100svh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+@supports (height:100dvh){#app{height:100dvh}}
+#top{flex:0 0 auto;min-height:48px;display:flex;align-items:center;justify-content:center;padding:6px 12px;font-size:17px;font-weight:700;text-align:center;letter-spacing:.2px}
+#top.warn{color:#ff8a7a}
+#top.think{color:#ffd780}
+#stage{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
+canvas{display:block;border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+#bar{flex:0 0 auto;display:flex;gap:10px;padding:8px 12px 12px}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:0 14px;min-height:50px;color:#2b1d12;background:#e6c98a;flex:1}
+button:active{filter:brightness(.88)}
+button.sec{background:#5a4430;color:#f3e6c8}
+button:disabled{opacity:.4}
+.overlay{position:fixed;inset:0;background:rgba(20,12,6,.86);display:none;align-items:center;justify-content:center;padding:18px;z-index:5}
+.overlay.on{display:flex}
+.card{background:#3a2917;border:1px solid #6a4e30;border-radius:18px;padding:20px 18px;width:100%;max-width:380px}
+.card h1{margin:0 0 4px;font-size:22px}
+.card p.sub{margin:0 0 14px;font-size:13px;color:#cdb98f;line-height:1.45}
+.lab{font-size:13px;color:#cdb98f;margin:12px 0 6px}
+.seg{display:flex;gap:8px}
+.seg button{background:#5a4430;color:#f3e6c8;min-height:48px;font-size:15px}
+.seg button.on{background:#e6c98a;color:#2b1d12}
+select{width:100%;min-height:48px;border-radius:12px;border:1px solid #6a4e30;background:#2b1d12;color:#f3e6c8;font:inherit;font-size:16px;padding:0 10px}
+.go{margin-top:18px;width:100%;font-size:18px;min-height:56px;background:#f0c05a}
+#result .card{text-align:center}
+#result h1{font-size:26px;margin-bottom:8px}
+#result .row{display:flex;gap:8px;margin-top:16px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top">장기</div>
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="bar">
+    <button id="bUndo" class="sec">↶ 무르기</button>
+    <button id="bNew" class="sec">새 게임</button>
+  </div>
+</div>
+
+<div id="setup" class="overlay on">
+  <div class="card">
+    <h1>장기 · 외통수 AI</h1>
+    <p class="sub">한 수 12초 탐색 · 빅장 없음 · 무르기 무제한 · 인터넷 없이도 실행됩니다.</p>
+    <p class="sub" id="engInfo" style="color:#f0c05a"></p>
+    <div class="lab">내 진영 (초가 선공)</div>
+    <div class="seg" id="segSide">
+      <button data-v="0" class="on">초 (楚) 선공</button>
+      <button data-v="1">한 (漢) 후공</button>
+    </div>
+    <div class="lab">내 상차림</div>
+    <select id="selMine"></select>
+    <div class="lab">AI 상차림</div>
+    <select id="selOpp"></select>
+    <button class="go" id="bStart">대국 시작</button>
+  </div>
+</div>
+
+<div id="result" class="overlay">
+  <div class="card">
+    <h1 id="rTitle"></h1>
+    <p class="sub" id="rSub"></p>
+    <div class="row">
+      <button id="rUndo" class="sec">↶ 무르기</button>
+      <button id="rNew">새 게임</button>
+    </div>
+    <div class="row"><button id="rClose" class="sec">판 보기</button></div>
+  </div>
+</div>
+
+<script id="engine" type="text/plain">
+'use strict';
+/* ===== 장기 엔진 (UI와 Worker가 공유) =====
+ * 보드: 90칸 Int8Array, idx=row*9+col, row0=한(위) row9=초(아래)
+ * 기물: 초=양수, 한=음수 / 1궁 2차 3포 4마 5상 6사 7졸병
+ * 규칙: 빅장 없음 -> 두 궁이 마주 보게 되는 수는 둘 수 없음(불법)
+ */
+var KING = 1, CHA = 2, PO = 3, MA = 4, SANG = 5, SA = 6, JOL = 7;
+var VAL = [0, 0, 130, 70, 50, 30, 30, 20];
+var ATKW = [0, 0, 5, 4, 5, 2, 0, 3];
+var MATE = 30000, INF = 32000, MAXPLY = 64;
+
+var ROW = new Int8Array(90), COL = new Int8Array(90);
+var PAL = new Int8Array(90).fill(-1);   // 궁 안이면 0(한궁) / 1(초궁)
+var DIAG = new Int8Array(90).fill(-1);  // 궁의 대각선 위의 점이면 궁 번호
+var CENTER = [13, 76];
+(function () {
+  var i, r, c;
+  for (i = 0; i < 90; i++) { ROW[i] = (i / 9) | 0; COL[i] = i % 9; }
+  for (r = 0; r < 3; r++) for (c = 3; c < 6; c++) PAL[r * 9 + c] = 0;
+  for (r = 7; r < 10; r++) for (c = 3; c < 6; c++) PAL[r * 9 + c] = 1;
+  [[0, 3], [0, 5], [1, 4], [2, 3], [2, 5]].forEach(function (p) { DIAG[p[0] * 9 + p[1]] = 0; });
+  [[7, 3], [7, 5], [8, 4], [9, 3], [9, 5]].forEach(function (p) { DIAG[p[0] * 9 + p[1]] = 1; });
+})();
+
+var ORTH = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+var DIAGD = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+// 마: [다리r,다리c, 도착dr,도착dc]
+var MA_MV = [[-1, 0, -2, -1], [-1, 0, -2, 1], [1, 0, 2, -1], [1, 0, 2, 1],
+             [0, -1, -1, -2], [0, -1, 1, -2], [0, 1, -1, 2], [0, 1, 1, 2]];
+// 상: [다리1r,c, 다리2r,c, 도착dr,dc]
+var SANG_MV = [[-1, 0, -2, -1, -3, -2], [-1, 0, -2, 1, -3, 2], [1, 0, 2, -1, 3, -2], [1, 0, 2, 1, 3, 2],
+               [0, -1, -1, -2, -2, -3], [0, -1, 1, -2, 2, -3], [0, 1, -1, 2, -2, 3], [0, 1, 1, 2, 2, 3]];
+
+var board = new Int8Array(90);
+var kingPos = [85, 4];
+var stm = 0;                         // 둘 차례 0=초 1=한
+var sp = 0;
+var stackM = new Int32Array(1024), stackC = new Int8Array(1024);
+var hlS = new Int32Array(1100), hhS = new Int32Array(1100);
+var hLo = 0, hHi = 0;
+
+// Zobrist
+var ZL = new Int32Array(15 * 90), ZH = new Int32Array(15 * 90), SL, SH;
+(function () {
+  var s = 0x2545F491;
+  function rnd() { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return s | 0; }
+  for (var i = 0; i < ZL.length; i++) { ZL[i] = rnd(); ZH[i] = rnd(); }
+  SL = rnd(); SH = rnd();
+})();
+
+var FORM = [
+  [MA, SANG, MA, SANG],  // 0 마상마상
+  [SANG, MA, SANG, MA],  // 1 상마상마
+  [MA, SANG, SANG, MA],  // 2 마상상마
+  [SANG, MA, MA, SANG]   // 3 상마마상
+];
+var FORM_NAMES = ['마상마상', '상마상마', '마상상마', '상마마상'];
+
+function initPosition(fc, fh) {
+  board.fill(0);
+  var i, f;
+  // 한(위, 음수)
+  var han = [CHA, 0, 0, SA, 0, SA, 0, 0, CHA];
+  for (i = 0; i < 9; i++) board[i] = -han[i];
+  f = FORM[fh].slice().reverse();                // 한 기준 좌우 반전
+  board[1] = -f[0]; board[2] = -f[1]; board[6] = -f[2]; board[7] = -f[3];
+  board[13] = -KING; board[19] = -PO; board[25] = -PO;
+  for (i = 0; i < 9; i += 2) board[27 + i] = -JOL;
+  // 초(아래, 양수)
+  var cho = [CHA, 0, 0, SA, 0, SA, 0, 0, CHA];
+  for (i = 0; i < 9; i++) board[81 + i] = cho[i];
+  f = FORM[fc];
+  board[82] = f[0]; board[83] = f[1]; board[87] = f[2]; board[88] = f[3];
+  board[76] = KING; board[64] = PO; board[70] = PO;
+  for (i = 0; i < 9; i += 2) board[54 + i] = JOL;
+  kingPos[0] = 76; kingPos[1] = 13;
+  stm = 0; sp = 0; hLo = 0; hHi = 0;
+  for (i = 0; i < 90; i++) if (board[i]) { hLo ^= ZL[(board[i] + 7) * 90 + i]; hHi ^= ZH[(board[i] + 7) * 90 + i]; }
+  hlS[0] = hLo; hhS[0] = hHi;
+}
+
+function makeMove(m) {
+  var from = (m / 90) | 0, to = m - from * 90;
+  var p = board[from], cap = board[to];
+  stackM[sp] = m; stackC[sp] = cap;
+  var a = (p + 7) * 90;
+  hLo ^= ZL[a + from] ^ ZL[a + to] ^ SL; hHi ^= ZH[a + from] ^ ZH[a + to] ^ SH;
+  if (cap) { var b = (cap + 7) * 90 + to; hLo ^= ZL[b]; hHi ^= ZH[b]; }
+  board[to] = p; board[from] = 0;
+  if (p === KING) kingPos[0] = to; else if (p === -KING) kingPos[1] = to;
+  sp++; stm ^= 1;
+  hlS[sp] = hLo; hhS[sp] = hHi;
+}
+function unmake() {
+  sp--; stm ^= 1;
+  var m = stackM[sp], cap = stackC[sp];
+  var from = (m / 90) | 0, to = m - from * 90;
+  var p = board[to];
+  board[from] = p; board[to] = cap;
+  if (p === KING) kingPos[0] = from; else if (p === -KING) kingPos[1] = from;
+  hLo = hlS[sp]; hHi = hhS[sp];
+}
+
+function diagStep(i, dr, dc) {
+  var d = DIAG[i]; if (d < 0) return -1;
+  var nr = ROW[i] + dr, nc = COL[i] + dc;
+  if (nr < 0 || nr > 9 || nc < 0 || nc > 8) return -1;
+  var to = nr * 9 + nc;
+  return DIAG[to] === d ? to : -1;
+}
+
+var _mv, _n, _sg, _cap;
+function addT(from, to) {
+  var t = board[to] * _sg;
+  if (t > 0) return 0;
+  if (t === 0) { if (!_cap) _mv[_n++] = from * 90 + to; return 1; }
+  _mv[_n++] = from * 90 + to; return 2;
+}
+
+/* 의사합법수 생성 (왕 안전 미검사) */
+function gen(side, mv, capOnly) {
+  _mv = mv; _n = 0; _sg = side === 0 ? 1 : -1; _cap = capOnly;
+  var pid = side === 0 ? 1 : 0, from, p, r, c, d, k, nr, nc, to, rr, cc, s, t, cur, idx;
+  for (from = 0; from < 90; from++) {
+    p = board[from] * _sg; if (p <= 0) continue;
+    r = ROW[from]; c = COL[from];
+    if (p === JOL) {
+      var f = side === 0 ? -1 : 1;
+      nr = r + f;
+      if (nr >= 0 && nr < 10) {
+        addT(from, nr * 9 + c);
+        if (DIAG[from] >= 0) {
+          for (k = -1; k <= 1; k += 2) { nc = c + k; if (nc >= 0 && nc < 9) { to = nr * 9 + nc; if (DIAG[to] === DIAG[from]) addT(from, to); } }
+        }
+      }
+      if (c > 0) addT(from, from - 1);
+      if (c < 8) addT(from, from + 1);
+    } else if (p === CHA) {
+      for (d = 0; d < 4; d++) {
+        rr = r + ORTH[d][0]; cc = c + ORTH[d][1];
+        while (rr >= 0 && rr < 10 && cc >= 0 && cc < 9) {
+          s = addT(from, rr * 9 + cc); if (s !== 1) break;
+          rr += ORTH[d][0]; cc += ORTH[d][1];
+        }
+      }
+      if (DIAG[from] >= 0) {
+        for (d = 0; d < 4; d++) {
+          cur = from;
+          for (;;) {
+            to = diagStep(cur, DIAGD[d][0], DIAGD[d][1]); if (to < 0) break;
+            s = addT(from, to); if (s !== 1) break; cur = to;
+          }
+        }
+      }
+    } else if (p === PO) {
+      for (d = 0; d < 4; d++) {
+        var dr = ORTH[d][0], dc = ORTH[d][1], scr = -1;
+        rr = r + dr; cc = c + dc;
+        while (rr >= 0 && rr < 10 && cc >= 0 && cc < 9) { idx = rr * 9 + cc; if (board[idx] !== 0) { scr = idx; break; } rr += dr; cc += dc; }
+        if (scr < 0) continue;
+        if (board[scr] === PO || board[scr] === -PO) continue;
+        rr = ROW[scr] + dr; cc = COL[scr] + dc;
+        while (rr >= 0 && rr < 10 && cc >= 0 && cc < 9) {
+          idx = rr * 9 + cc; t = board[idx] * _sg;
+          if (t === 0) { if (!capOnly) mv[_n++] = from * 90 + idx; }
+          else { if (t < 0 && board[idx] !== PO && board[idx] !== -PO) mv[_n++] = from * 90 + idx; break; }
+          rr += dr; cc += dc;
+        }
+      }
+      if (DIAG[from] >= 0 && from !== CENTER[DIAG[from]]) {
+        var ctr = CENTER[DIAG[from]];
+        var sc = board[ctr];
+        if (sc !== 0 && sc !== PO && sc !== -PO) {
+          to = (ROW[ctr] + (ROW[ctr] - r)) * 9 + (COL[ctr] + (COL[ctr] - c));
+          t = board[to] * _sg;
+          if (t === 0) { if (!capOnly) mv[_n++] = from * 90 + to; }
+          else if (t < 0 && board[to] !== PO && board[to] !== -PO) mv[_n++] = from * 90 + to;
+        }
+      }
+    } else if (p === MA) {
+      for (k = 0; k < 8; k++) {
+        var m8 = MA_MV[k];
+        rr = r + m8[0]; cc = c + m8[1];
+        if (rr < 0 || rr > 9 || cc < 0 || cc > 8 || board[rr * 9 + cc] !== 0) continue;
+        nr = r + m8[2]; nc = c + m8[3];
+        if (nr < 0 || nr > 9 || nc < 0 || nc > 8) continue;
+        addT(from, nr * 9 + nc);
+      }
+    } else if (p === SANG) {
+      for (k = 0; k < 8; k++) {
+        var s8 = SANG_MV[k];
+        rr = r + s8[0]; cc = c + s8[1];
+        if (rr < 0 || rr > 9 || cc < 0 || cc > 8 || board[rr * 9 + cc] !== 0) continue;
+        rr = r + s8[2]; cc = c + s8[3];
+        if (rr < 0 || rr > 9 || cc < 0 || cc > 8 || board[rr * 9 + cc] !== 0) continue;
+        nr = r + s8[4]; nc = c + s8[5];
+        if (nr < 0 || nr > 9 || nc < 0 || nc > 8) continue;
+        addT(from, nr * 9 + nc);
+      }
+    } else { // KING, SA
+      for (d = 0; d < 4; d++) {
+        nr = r + ORTH[d][0]; nc = c + ORTH[d][1];
+        if (nr < 0 || nr > 9 || nc < 0 || nc > 8) continue;
+        to = nr * 9 + nc; if (PAL[to] === pid) addT(from, to);
+      }
+      if (DIAG[from] === pid) {
+        for (d = 0; d < 4; d++) { to = diagStep(from, DIAGD[d][0], DIAGD[d][1]); if (to >= 0) addT(from, to); }
+      }
+    }
+  }
+  return _n;
+}
+
+/* sq 칸이 by 쪽 기물(차 포 마 상 졸병)에게 공격받는가 */
+function attacked(sq, by) {
+  var sg = by === 0 ? 1 : -1;
+  var r = ROW[sq], c = COL[sq], d, rr, cc, idx, p, k, dr, dc;
+  for (d = 0; d < 4; d++) {
+    dr = ORTH[d][0]; dc = ORTH[d][1];
+    rr = r + dr; cc = c + dc; var k1 = -1;
+    while (rr >= 0 && rr < 10 && cc >= 0 && cc < 9) { idx = rr * 9 + cc; if (board[idx] !== 0) { k1 = idx; break; } rr += dr; cc += dc; }
+    if (k1 < 0) continue;
+    p = board[k1] * sg;
+    if (p === CHA) return true;
+    if (p === PO || p === -PO) continue;
+    rr = ROW[k1] + dr; cc = COL[k1] + dc;
+    while (rr >= 0 && rr < 10 && cc >= 0 && cc < 9) {
+      idx = rr * 9 + cc;
+      if (board[idx] !== 0) { if (board[idx] * sg === PO) return true; break; }
+      rr += dr; cc += dc;
+    }
+  }
+  if (DIAG[sq] >= 0) {
+    for (d = 0; d < 4; d++) {
+      var cur = sq;
+      for (;;) {
+        var to = diagStep(cur, DIAGD[d][0], DIAGD[d][1]); if (to < 0) break;
+        if (board[to] !== 0) { if (board[to] * sg === CHA) return true; break; }
+        cur = to;
+      }
+    }
+    if (sq !== CENTER[DIAG[sq]]) {
+      var ctr = CENTER[DIAG[sq]], sc = board[ctr];
+      if (sc !== 0 && sc !== PO && sc !== -PO) {
+        var opp = (ROW[ctr] + (ROW[ctr] - r)) * 9 + (COL[ctr] + (COL[ctr] - c));
+        if (board[opp] * sg === PO) return true;
+      }
+    }
+  }
+  for (k = 0; k < 8; k++) {
+    var m8 = MA_MV[k];
+    rr = r - m8[2]; cc = c - m8[3];
+    if (rr < 0 || rr > 9 || cc < 0 || cc > 8) continue;
+    if (board[rr * 9 + cc] * sg !== MA) continue;
+    if (board[(rr + m8[0]) * 9 + (cc + m8[1])] === 0) return true;
+  }
+  for (k = 0; k < 8; k++) {
+    var s8 = SANG_MV[k];
+    rr = r - s8[4]; cc = c - s8[5];
+    if (rr < 0 || rr > 9 || cc < 0 || cc > 8) continue;
+    if (board[rr * 9 + cc] * sg !== SANG) continue;
+    if (board[(rr + s8[0]) * 9 + (cc + s8[1])] === 0 && board[(rr + s8[2]) * 9 + (cc + s8[3])] === 0) return true;
+  }
+  // 졸병
+  var f = by === 0 ? -1 : 1;
+  rr = r - f;
+  if (rr >= 0 && rr < 10) {
+    if (board[rr * 9 + c] * sg === JOL) return true;
+    for (k = -1; k <= 1; k += 2) {
+      cc = c - k;
+      if (cc >= 0 && cc < 9) {
+        var S = rr * 9 + cc;
+        if (board[S] * sg === JOL && DIAG[S] >= 0 && DIAG[S] === DIAG[sq]) return true;
+      }
+    }
+  }
+  if (c > 0 && board[sq - 1] * sg === JOL) return true;
+  if (c < 8 && board[sq + 1] * sg === JOL) return true;
+  return false;
+}
+
+function facing() {
+  var a = kingPos[0], b = kingPos[1];
+  if (COL[a] !== COL[b]) return false;
+  for (var i = b + 9; i < a; i += 9) if (board[i] !== 0) return false;
+  return true;
+}
+function inCheck(side) { return attacked(kingPos[side], 1 - side); }
+
+/* 합법수(UI/외통 판정용) */
+var _lbuf = new Int32Array(256);
+function legalMoves(side) {
+  var n = gen(side, _lbuf, false), out = [];
+  var save = stm; stm = side;
+  for (var i = 0; i < n; i++) {
+    var m = _lbuf[i];
+    makeMove(m);
+    var ok = !attacked(kingPos[side], 1 - side) && !facing();
+    unmake();
+    if (ok) out.push(m);
+  }
+  stm = save;
+  return out;
+}
+
+/* ===== 평가 ===== */
+var aiSide = 1;
+function evaluate() {
+  var sc = 0, i, p, a, v, r, c, ek, d, w, b;
+  var saC = 0, saH = 0;
+  for (i = 0; i < 90; i++) {
+    p = board[i]; if (!p) continue;
+    a = p > 0 ? p : -p; r = ROW[i]; c = COL[i];
+    v = VAL[a];
+    if (a === JOL) {
+      v += (p > 0 ? 6 - r : r - 3) * 3;
+      if (PAL[i] >= 0 && PAL[i] !== (p > 0 ? 1 : 0)) v += 10;
+    } else if (a === MA || a === SANG || a === PO) {
+      v += (4 - Math.abs(c - 4)) * 2;
+    } else if (a === SA) {
+      if (p > 0) saC++; else saH++;
+    }
+    w = ATKW[a];
+    if (w) {
+      ek = p > 0 ? kingPos[1] : kingPos[0];
+      d = Math.abs(r - ROW[ek]) + Math.abs(c - COL[ek]);
+      if (d < 8) {
+        b = w * (8 - d) / 2;
+        if ((p > 0 ? 0 : 1) === aiSide) b *= 1.6;
+        v += b;
+      }
+    }
+    sc += p > 0 ? v : -v;
+  }
+  // 상대 사 부족 = 궁이 약함 -> AI는 공격 가점
+  if (aiSide === 0) sc += (2 - saH) * 20; else sc -= (2 - saC) * 20;
+  sc = Math.round(sc);
+  return stm === 0 ? sc : -sc;
+}
+
+/* ===== 탐색 ===== */
+var nodes = 0, stopFlag = false, deadline = 0;
+var TTB = 20, TTN = 1 << TTB, TTMASK = TTN - 1;
+var ttK = new Int32Array(TTN), ttS = new Int32Array(TTN), ttM = new Int16Array(TTN), ttD = new Int8Array(TTN), ttF = new Int8Array(TTN);
+function ttClear() { ttK.fill(0); ttD.fill(-1); }
+ttD.fill(-1);
+var MV = [], SCR = [];
+for (var _i = 0; _i < MAXPLY + 8; _i++) { MV.push(new Int32Array(256)); SCR.push(new Int32Array(256)); }
+var killers = new Int32Array((MAXPLY + 8) * 2);
+var histT = new Int32Array(8100);
+
+function timeUp() { if ((++nodes & 1023) === 0 && Date.now() > deadline) stopFlag = true; return stopFlag; }
+
+function qsearch(alpha, beta, ply, qd) {
+  if (timeUp()) return 0;
+  var stand = evaluate();
+  if (stand >= beta) return stand;
+  if (stand > alpha) alpha = stand;
+  if (qd >= 6 || ply >= MAXPLY) return stand;
+  var mv = MV[ply], sc = SCR[ply], me = stm;
+  var n = gen(me, mv, true), i, j, m, to, from;
+  for (i = 0; i < n; i++) {
+    m = mv[i]; from = (m / 90) | 0; to = m - from * 90;
+    var vv = board[to]; vv = vv < 0 ? -vv : vv;
+    var aa = board[from]; aa = aa < 0 ? -aa : aa;
+    sc[i] = (vv === KING ? 10000 : VAL[vv]) * 10 - aa;
+  }
+  for (i = 0; i < n; i++) {
+    var bi = i;
+    for (j = i + 1; j < n; j++) if (sc[j] > sc[bi]) bi = j;
+    if (bi !== i) { var tm = mv[i]; mv[i] = mv[bi]; mv[bi] = tm; var ts = sc[i]; sc[i] = sc[bi]; sc[bi] = ts; }
+    m = mv[i];
+    makeMove(m);
+    if (attacked(kingPos[me], 1 - me) || facing()) { unmake(); continue; }
+    var s = -qsearch(-beta, -alpha, ply + 1, qd + 1);
+    unmake();
+    if (stopFlag) return 0;
+    if (s >= beta) return s;
+    if (s > alpha) alpha = s;
+  }
+  return alpha;
+}
+
+function negamax(depth, alpha, beta, ply) {
+  if (timeUp()) return 0;
+  var i, j, k, m;
+  // 반복 局面 = 무승부
+  for (i = sp - 4; i >= 0 && i >= sp - 40; i -= 2) if (hlS[i] === hLo && hhS[i] === hHi) return 0;
+  var me = stm;
+  var inChk = attacked(kingPos[me], 1 - me);
+  if (depth <= 0) {
+    if (!inChk || ply >= MAXPLY - 4) return qsearch(alpha, beta, ply, 0);
+    depth = 1;
+  }
+  var idx = hLo & TTMASK, ttMove = 0;
+  if (ttK[idx] === hHi && ttD[idx] >= 0) {
+    ttMove = ttM[idx];
+    if (ttD[idx] >= depth) {
+      var ts = ttS[idx];
+      if (ts > MATE - 200) ts -= ply; else if (ts < -MATE + 200) ts += ply;
+      var fl = ttF[idx];
+      if (fl === 0) return ts;
+      if (fl === 1 && ts >= beta) return ts;
+      if (fl === 2 && ts <= alpha) return ts;
+    }
+  }
+  var mv = MV[ply], sc = SCR[ply];
+  var n = gen(me, mv, false);
+  var k1 = killers[ply * 2], k2 = killers[ply * 2 + 1];
+  for (i = 0; i < n; i++) {
+    m = mv[i];
+    if (m === ttMove) { sc[i] = 1000000; continue; }
+    var to = m % 90, from = (m / 90) | 0;
+    var vv = board[to];
+    if (vv !== 0) {
+      vv = vv < 0 ? -vv : vv; var aa = board[from]; aa = aa < 0 ? -aa : aa;
+      sc[i] = 100000 + (vv === KING ? 10000 : VAL[vv]) * 10 - aa;
+    } else if (m === k1) sc[i] = 90000;
+    else if (m === k2) sc[i] = 89000;
+    else sc[i] = histT[m];
+  }
+  var best = -INF, bestM = 0, origAlpha = alpha, legalCnt = 0;
+  for (i = 0; i < n; i++) {
+    var bi = i;
+    for (j = i + 1; j < n; j++) if (sc[j] > sc[bi]) bi = j;
+    if (bi !== i) { var tm = mv[i]; mv[i] = mv[bi]; mv[bi] = tm; var tt = sc[i]; sc[i] = sc[bi]; sc[bi] = tt; }
+    m = mv[i];
+    var isCap = board[m % 90] !== 0;
+    makeMove(m);
+    if (attacked(kingPos[me], 1 - me) || facing()) { unmake(); continue; }
+    legalCnt++;
+    var gives = attacked(kingPos[stm], me);
+    var ext = (gives && ply < MAXPLY - 6) ? 1 : 0;
+    var score;
+    if (legalCnt === 1) score = -negamax(depth - 1 + ext, -beta, -alpha, ply + 1);
+    else {
+      var red = (depth >= 3 && legalCnt > 5 && !ext && !isCap && !inChk) ? 1 : 0;
+      score = -negamax(depth - 1 + ext - red, -alpha - 1, -alpha, ply + 1);
+      if (score > alpha && !stopFlag && (score < beta || red)) score = -negamax(depth - 1 + ext, -beta, -alpha, ply + 1);
+    }
+    unmake();
+    if (stopFlag) return 0;
+    if (score > best) {
+      best = score; bestM = m;
+      if (score > alpha) {
+        alpha = score;
+        if (alpha >= beta) {
+          if (!isCap) {
+            if (killers[ply * 2] !== m) { killers[ply * 2 + 1] = killers[ply * 2]; killers[ply * 2] = m; }
+            histT[m] += depth * depth;
+            if (histT[m] > 80000) histT[m] = 80000;
+          }
+          break;
+        }
+      }
+    }
+  }
+  if (legalCnt === 0) return -MATE + ply;
+  var store = best;
+  if (store > MATE - 200) store += ply; else if (store < -MATE + 200) store -= ply;
+  if (ttD[idx] <= depth || ttK[idx] !== hHi) {
+    ttK[idx] = hHi; ttS[idx] = store; ttM[idx] = bestM; ttD[idx] = depth;
+    ttF[idx] = best <= origAlpha ? 2 : (best >= beta ? 1 : 0);
+  }
+  return best;
+}
+
+/* ===== 외통수 전용 탐색 (공격측은 장군만, 수비측은 모든 응수) ===== */
+var mateBudget = 0;
+function mateAtt(n) {
+  if ((++nodes & 255) === 0 && Date.now() > deadline) stopFlag = true;
+  if (stopFlag) return 0;
+  var me = stm, opp = 1 - me;
+  var moves = legalMoves(me);
+  for (var i = 0; i < moves.length; i++) {
+    var m = moves[i];
+    makeMove(m);
+    if (!attacked(kingPos[opp], me)) { unmake(); continue; }
+    var replies = legalMoves(opp);
+    if (replies.length === 0) { unmake(); return m; }
+    if (n > 1) {
+      var all = true;
+      for (var j = 0; j < replies.length; j++) {
+        makeMove(replies[j]);
+        var r = mateAtt(n - 1);
+        unmake();
+        if (stopFlag) { all = false; break; }
+        if (!r) { all = false; break; }
+      }
+      if (all) { unmake(); return m; }
+    }
+    unmake();
+    if (stopFlag) return 0;
+  }
+  return 0;
+}
+
+/* 메인 진입점. 반환 {move, score, depth, mate} */
+function think(ms, onProgress) {
+  var t0 = Date.now();
+  stopFlag = false; nodes = 0;
+  var root = legalMoves(stm);
+  if (root.length === 0) return { move: 0, score: -MATE, depth: 0 };
+  if (root.length === 1) return { move: root[0], score: 0, depth: 0 };
+  killers.fill(0);
+  for (var q = 0; q < histT.length; q++) histT[q] >>= 2;
+
+  // 1) 외통수 탐색 (전체 시간의 최대 30%)
+  var mateDeadline = t0 + ms * 0.3;
+  for (var mn = 1; mn <= 7; mn++) {
+    deadline = mateDeadline; stopFlag = false;
+    var mm = mateAtt(mn);
+    if (mm) { return { move: mm, score: MATE - mn * 2, depth: mn, mate: true }; }
+    if (stopFlag) break;
+    if (onProgress) onProgress({ phase: 'mate', depth: mn, nodes: nodes });
+  }
+  stopFlag = false;
+
+  // 2) 반복심화
+  deadline = t0 + ms; nodes = 0;
+  var bestMove = root[0], bestScore = 0, doneDepth = 0;
+  var order = root.slice();
+  for (var depth = 1; depth <= 40; depth++) {
+    var alpha = -INF, beta = INF, bIdx = -1, bScore = -INF;
+    for (var i = 0; i < order.length; i++) {
+      var m = order[i];
+      var isCap = board[m % 90] !== 0;
+      makeMove(m);
+      var gives = attacked(kingPos[stm], 1 - stm);
+      var ext = gives ? 1 : 0;
+      var s;
+      if (i === 0) s = -negamax(depth - 1 + ext, -beta, -alpha, 1);
+      else {
+        s = -negamax(depth - 1 + ext, -alpha - 1, -alpha, 1);
+        if (s > alpha && !stopFlag) s = -negamax(depth - 1 + ext, -beta, -alpha, 1);
+      }
+      unmake();
+      if (stopFlag) break;
+      if (s > bScore) { bScore = s; bIdx = i; if (s > alpha) alpha = s; }
+    }
+    if (bIdx >= 0) {
+      bestMove = order[bIdx]; bestScore = bScore;
+      if (bIdx > 0) { var mt = order[bIdx]; order.splice(bIdx, 1); order.unshift(mt); }
+      if (!stopFlag) doneDepth = depth;
+      if (onProgress) onProgress({ phase: 'search', depth: depth, score: bestScore, nodes: nodes });
+    }
+    if (stopFlag) break;
+    if (bestScore >= MATE - 100 || bestScore <= -MATE + 100) {
+      if (bestScore >= MATE - 100) break;
+    }
+  }
+  return { move: bestMove, score: bestScore, depth: doneDepth, mate: bestScore >= MATE - 100 };
+}
+
+</script>
+
+<script>
+(function () {
+'use strict';
+var $ = function (id) { return document.getElementById(id); };
+var ENG = $('engine').textContent;
+
+/* 엔진을 화면 스레드에도 로드 (규칙 판정용, 탐색 표는 작게) */
+var es = document.createElement('script');
+es.textContent = ENG.replace('var TTB = 20', 'var TTB = 10');
+document.head.appendChild(es);
+
+var THINK_MS = 12000;
+var NAMES = ['마상마상', '상마상마', '마상상마', '상마마상'];
+var CHARS = [['', '楚', '車', '包', '馬', '象', '士', '卒'], ['', '漢', '車', '包', '馬', '象', '士', '兵']];
+var RAD = [0, 0.47, 0.42, 0.42, 0.385, 0.385, 0.35, 0.33];
+var COLS = ['#0d6b3a', '#b3202a'];
+
+var userSide = 0, myForm = 2, oppForm = -1;
+var over = false, thinking = false, token = 0, thinkStart = 0, tmr = 0, aiDepth = 0, aiPhase = '';
+var selected = -1, selMoves = [], legalCache = [], lastMove = -1, flip = false;
+var worker = null, workerOK = true;
+
+/* ---------- 설정 화면 ---------- */
+(function fill() {
+  var a = $('selMine'), b = $('selOpp'), i;
+  for (i = 0; i < 4; i++) { a.add(new Option(NAMES[i], i)); }
+  b.add(new Option('랜덤', -1));
+  for (i = 0; i < 4; i++) { b.add(new Option(NAMES[i], i)); }
+  try {
+    var s = JSON.parse(localStorage.getItem('jg_set') || 'null');
+    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; }
+  } catch (e) {}
+  if (!a.value) a.value = 2;
+  if (!b.value) b.value = -1;
+  syncSeg();
+})();
+function syncSeg() {
+  var bs = $('segSide').children;
+  for (var i = 0; i < bs.length; i++) bs[i].className = (+bs[i].getAttribute('data-v') === userSide) ? 'on' : '';
+}
+$('segSide').addEventListener('click', function (e) {
+  var v = e.target.getAttribute && e.target.getAttribute('data-v');
+  if (v === null || v === undefined) return;
+  userSide = +v; syncSeg();
+});
+$('bStart').addEventListener('click', function () {
+  myForm = +$('selMine').value; oppForm = +$('selOpp').value;
+  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm })); } catch (e) {}
+  $('setup').className = 'overlay';
+  newGame();
+});
+$('bNew').addEventListener('click', function () { cancelAI(); $('result').className = 'overlay'; $('setup').className = 'overlay on'; });
+$('rNew').addEventListener('click', function () { $('result').className = 'overlay'; $('setup').className = 'overlay on'; });
+$('rClose').addEventListener('click', function () { $('result').className = 'overlay'; });
+$('bUndo').addEventListener('click', undo);
+$('rUndo').addEventListener('click', function () { $('result').className = 'overlay'; undo(); });
+
+/* ---------- Worker ---------- */
+function makeWorker() {
+  if (!workerOK) return;
+  try {
+    var src = ENG + "\nself.onmessage=function(e){var d=e.data;" +
+      "if(d.type==='new'){ttClear();return;}" +
+      "if(d.type==='think'){initPosition(d.fc,d.fh);aiSide=d.ai;for(var i=0;i<d.moves.length;i++)makeMove(d.moves[i]);" +
+      "var r=think(d.time,function(f){self.postMessage({type:'p',phase:f.phase,depth:f.depth});});" +
+      "self.postMessage({type:'done',tk:d.tk,move:r.move,score:r.score,depth:r.depth,mate:!!r.mate});}};";
+    var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    worker = new Worker(url);
+    worker.onmessage = function (e) {
+      var d = e.data;
+      if (d.type === 'p') { aiDepth = d.depth; aiPhase = d.phase; }
+      else if (d.type === 'done') onAIDone(d, d.tk);
+    };
+    worker.onerror = function () { workerOK = false; worker = null; if (thinking) { fallbackThink(token); } };
+  } catch (e) { workerOK = false; worker = null; }
+}
+
+/* ---------- 대국 흐름 ---------- */
+var fcCur = 2, fhCur = 2;
+function newGame() {
+  cancelAI();
+  var opp = oppForm < 0 ? ((Math.random() * 4) | 0) : oppForm;
+  if (userSide === 0) { fcCur = myForm; fhCur = opp; } else { fhCur = myForm; fcCur = opp; }
+  initPosition(fcCur, fhCur);
+  initFen = toFen();
+  aiSide = 1 - userSide;
+  flip = userSide === 1;
+  lastMove = -1; over = false; selected = -1; selMoves = [];
+  if (worker) worker.postMessage({ type: 'new' });
+  resize();
+  afterMove();
+}
+function setStatus(t, cls) { var el = $('top'); el.textContent = t; el.className = cls || ''; }
+var SIDE = ['초(楚)', '한(漢)'];
+
+function afterMove() {
+  var L = legalMoves(stm);
+  if (!L.length) {
+    over = true; legalCache = [];
+    var win = 1 - stm, mate = inCheck(stm);
+    var userWon = win === userSide;
+    setStatus(userWon ? '🎉 당신의 승리!' : 'AI 승리', 'warn');
+    $('rTitle').textContent = userWon ? '🎉 승리!' : (mate ? '외통수!' : '패배');
+    $('rSub').textContent = userWon ? '외통수를 만들었습니다. 대단합니다.' : (mate ? 'AI가 외통수를 만들었습니다. 무르기로 다시 도전할 수 있습니다.' : '둘 수 있는 수가 없습니다.');
+    draw();
+    setTimeout(function () { if (over) $('result').className = 'overlay on'; }, 500);
+    return;
+  }
+  if (stm === userSide) {
+    legalCache = L;
+    var chk = inCheck(stm);
+    setStatus(chk ? '장군! 피하세요 — ' + SIDE[userSide] : '내 차례 · ' + SIDE[userSide], chk ? 'warn' : '');
+    if (chk && navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} }
+    draw();
+  } else {
+    legalCache = [];
+    draw();
+    startAI();
+  }
+}
+
+/* ---------- 강력 엔진 (Fairy-Stockfish, https 주소에서만) ---------- */
+var LET = ['', 'k', 'r', 'c', 'n', 'b', 'a', 'p'];
+function toFen() {
+  var rows = [], r, c, s, e, p, ch;
+  for (r = 0; r < 10; r++) {
+    s = ''; e = 0;
+    for (c = 0; c < 9; c++) {
+      p = board[r * 9 + c];
+      if (!p) { e++; continue; }
+      if (e) { s += e; e = 0; }
+      ch = LET[Math.abs(p)]; s += p > 0 ? ch.toUpperCase() : ch;
+    }
+    if (e) s += e;
+    rows.push(s);
+  }
+  return rows.join('/') + ' ' + (stm === 0 ? 'w' : 'b') + ' - - 0 1';
+}
+function uci(m) {
+  var f = (m / 90) | 0, t = m % 90;
+  return 'abcdefghi'[COL[f]] + (10 - ROW[f]) + 'abcdefghi'[COL[t]] + (10 - ROW[t]);
+}
+var INI = '[janggi-nobik:janggi]\nbikjangRule = false\nflyingGeneral = true\n';
+var fsf = null, fsfState = 'none', fsfBusy = false, fsfDrain = false, fsfTk = 0, initFen = '';
+function setEng(t) { var el = $('engInfo'); if (el) el.textContent = t; }
+function fsfFail() { fsfState = 'failed'; setEng('내장 엔진으로 실행 중입니다.'); }
+function loadFSF() {
+  if (!self.crossOriginIsolated || !/^https?:/.test(location.protocol)) {
+    setEng(/^https?:/.test(location.protocol) ? '내장 엔진으로 실행 중입니다. (다시 열면 강력 엔진이 켜집니다)' : '내장 엔진으로 실행 중입니다. (https 주소로 열면 강력 엔진 사용)');
+    return;
+  }
+  fsfState = 'loading'; setEng('강력 엔진(Fairy-Stockfish) 불러오는 중…');
+  var s = document.createElement('script');
+  s.src = 'stockfish.js';
+  s.onerror = fsfFail;
+  s.onload = function () {
+    try {
+      Stockfish().then(function (sf) {
+        fsf = sf;
+        sf.addMessageListener(onFsfLine);
+        sf.FS.writeFile('/variants.ini', INI);
+        sf.postMessage('uci');
+        sf.postMessage('setoption name VariantPath value /variants.ini');
+        sf.postMessage('setoption name UCI_Variant value janggi-nobik');
+        sf.postMessage('setoption name Threads value ' + Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)));
+        sf.postMessage('setoption name Hash value 48');
+        sf.postMessage('isready');
+        setTimeout(function () { if (fsfState === 'loading') fsfFail(); }, 20000);
+      }).catch(fsfFail);
+    } catch (e) { fsfFail(); }
+  };
+  document.head.appendChild(s);
+}
+function onFsfLine(line) {
+  if (typeof line !== 'string') return;
+  if (line === 'readyok') {
+    if (fsfDrain) { fsfDrain = false; return; }
+    if (fsfState === 'loading') { fsfState = 'ready'; setEng('✔ 강력 엔진(Fairy-Stockfish) 준비 완료'); }
+    return;
+  }
+  if (line.indexOf('info') === 0 && fsfBusy) {
+    var m = /\bdepth (\d+)/.exec(line); if (m) { aiDepth = +m[1]; aiPhase = ''; }
+    var sc = /\bscore mate (-?\d+)/.exec(line); if (sc && +sc[1] > 0) aiPhase = 'mate';
+    return;
+  }
+  if (line.indexOf('bestmove') === 0) {
+    if (fsfDrain || !fsfBusy) return;
+    fsfBusy = false;
+    var bm = line.split(' ')[1], L = legalMoves(stm), mv = L[0], i;
+    for (i = 0; i < L.length; i++) if (uci(L[i]) === bm) { mv = L[i]; break; }
+    onAIDone({ move: mv }, fsfTk);
+  }
+}
+function fsfThink(tk) {
+  if (tk !== token || !thinking) return;
+  if (fsfDrain) { setTimeout(function () { fsfThink(tk); }, 40); return; }
+  fsfTk = tk; fsfBusy = true;
+  var mv = [], i;
+  for (i = 0; i < sp; i++) mv.push(uci(stackM[i]));
+  var L = legalMoves(stm).map(uci);
+  fsf.postMessage('position fen ' + initFen + (mv.length ? ' moves ' + mv.join(' ') : ''));
+  fsf.postMessage('go movetime ' + THINK_MS + ' searchmoves ' + L.join(' '));
+}
+function waitEng(tk, n) {
+  if (tk !== token || !thinking) return;
+  if (fsfState === 'loading' && n < 100) { setTimeout(function () { waitEng(tk, n + 1); }, 100); return; }
+  if (fsfState === 'ready') fsfThink(tk); else builtinThink(tk);
+}
+
+function startAI() {
+  thinking = true; thinkStart = Date.now(); aiDepth = 0; aiPhase = '';
+  var tk = ++token;
+  clearInterval(tmr);
+  tmr = setInterval(updThink, 250);
+  updThink();
+  if (fsfState === 'loading') { waitEng(tk, 0); return; }
+  if (fsfState === 'ready') { fsfThink(tk); return; }
+  builtinThink(tk);
+}
+function builtinThink(tk) {
+  var moves = Array.prototype.slice.call(stackM, 0, sp);
+  if (workerOK && !worker) makeWorker();
+  if (worker) {
+    worker.postMessage({ type: 'think', tk: tk, fc: fcCur, fh: fhCur, ai: aiSide, moves: moves, time: THINK_MS });
+  } else {
+    setTimeout(function () { fallbackThink(tk); }, 60);
+  }
+}
+function fallbackThink(tk) {
+  if (tk !== token || !thinking) return;
+  var r = think(4000);
+  onAIDone({ move: r.move, score: r.score, depth: r.depth, mate: !!r.mate }, tk);
+}
+function updThink() {
+  var s = Math.floor((Date.now() - thinkStart) / 1000);
+  var inChk = inCheck(userSide);
+  setStatus('AI 생각 중… ' + s + '초' + (aiPhase === 'mate' ? ' · 외통수 탐색' : (aiDepth ? ' · 깊이 ' + aiDepth : '')), 'think');
+}
+function cancelAI() {
+  token++; thinking = false; clearInterval(tmr);
+  if (fsf && fsfBusy) { fsfBusy = false; fsfDrain = true; fsf.postMessage('stop'); fsf.postMessage('isready'); }
+  if (worker) { try { worker.terminate(); } catch (e) {} worker = null; if (workerOK) makeWorker(); }
+}
+function onAIDone(res, tk) {
+  if (tk !== token || !thinking) return;
+  thinking = false; clearInterval(tmr);
+  var L = legalMoves(stm), m = res.move;
+  if (L.indexOf(m) < 0) m = L[0];
+  makeMove(m);
+  lastMove = m; selected = -1; selMoves = [];
+  afterMove();
+}
+
+function undo() {
+  var minSp = userSide === 1 ? 1 : 0;
+  if (thinking) {
+    if (sp - 1 < minSp) return;
+    cancelAI(); unmake();
+  } else {
+    var n = (stm === userSide) ? 2 : 1;
+    if (sp - n < minSp) return;
+    for (var i = 0; i < n; i++) unmake();
+  }
+  over = false; selected = -1; selMoves = [];
+  lastMove = sp > 0 ? stackM[sp - 1] : -1;
+  $('result').className = 'overlay';
+  afterMove();
+}
+
+/* ---------- 입력 ---------- */
+var cv = $('cv'), ctx = cv.getContext('2d'), cell = 40, dpr = 1;
+cv.addEventListener('pointerdown', function (e) {
+  if (thinking || over || stm !== userSide) return;
+  var rc = cv.getBoundingClientRect();
+  var c = Math.floor((e.clientX - rc.left) / cell), r = Math.floor((e.clientY - rc.top) / cell);
+  if (flip) { r = 9 - r; c = 8 - c; }
+  if (r < 0 || r > 9 || c < 0 || c > 8) return;
+  var i = r * 9 + c;
+  if (selected >= 0 && selMoves.indexOf(i) >= 0) {
+    var m = selected * 90 + i;
+    makeMove(m); lastMove = m; selected = -1; selMoves = [];
+    draw(); afterMove();
+    return;
+  }
+  var p = board[i] * (userSide === 0 ? 1 : -1);
+  if (p > 0 && i !== selected) {
+    selected = i;
+    selMoves = legalCache.filter(function (m) { return ((m / 90) | 0) === i; }).map(function (m) { return m % 90; });
+  } else { selected = -1; selMoves = []; }
+  draw();
+});
+
+/* ---------- 그리기 ---------- */
+function px(i) { var r = ROW[i], c = COL[i]; if (flip) { r = 9 - r; c = 8 - c; } return [(c + 0.5) * cell, (r + 0.5) * cell]; }
+function resize() {
+  var st = $('stage'), W = st.clientWidth - 8, H = st.clientHeight - 8;
+  cell = Math.max(24, Math.floor(Math.min(W / 9, H / 10)));
+  dpr = window.devicePixelRatio || 1;
+  cv.style.width = cell * 9 + 'px'; cv.style.height = cell * 10 + 'px';
+  cv.width = Math.round(cell * 9 * dpr); cv.height = Math.round(cell * 10 * dpr);
+  draw();
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', function () { setTimeout(resize, 200); });
+
+function octa(x, y, r) {
+  ctx.beginPath();
+  for (var k = 0; k < 8; k++) {
+    var a = Math.PI / 8 + k * Math.PI / 4;
+    var X = x + r * Math.cos(a) * 1.08, Y = y + r * Math.sin(a) * 1.08;
+    if (k === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
+  }
+  ctx.closePath();
+}
+function line(x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
+
+function draw() {
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  var W = cell * 9, H = cell * 10, i, p;
+  var g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#e9c887'); g.addColorStop(1, '#d9b06a');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#5a3a1a'; ctx.lineWidth = Math.max(1, cell / 28);
+  var h = cell / 2;
+  for (i = 0; i < 10; i++) line(h, h + i * cell, W - h, h + i * cell);
+  for (i = 0; i < 9; i++) line(h + i * cell, h, h + i * cell, H - h);
+  ctx.lineWidth = Math.max(2, cell / 14); ctx.strokeRect(h, h, W - cell, H - cell);
+  ctx.lineWidth = Math.max(1, cell / 28);
+  var P = function (r, c) { return px(r * 9 + c); }, a, b;
+  [[0, 3, 2, 5], [0, 5, 2, 3], [7, 3, 9, 5], [7, 5, 9, 3]].forEach(function (q) {
+    a = P(q[0], q[1]); b = P(q[2], q[3]); line(a[0], a[1], b[0], b[1]);
+  });
+  // 마지막 수
+  if (lastMove >= 0) {
+    var f = (lastMove / 90) | 0, t = lastMove % 90;
+    [f, t].forEach(function (s, k) {
+      var q = px(s); ctx.strokeStyle = k ? '#1f6fd1' : '#7a9fd6'; ctx.lineWidth = Math.max(2, cell / 14);
+      ctx.strokeRect(q[0] - cell * .46, q[1] - cell * .46, cell * .92, cell * .92);
+    });
+  }
+  // 장군 표시
+  if (!over || true) {
+    [0, 1].forEach(function (sd) {
+      if (stm === sd || over) { if (inCheck(sd)) { var q = px(kingPos[sd]); ctx.fillStyle = 'rgba(255,40,40,.35)'; ctx.beginPath(); ctx.arc(q[0], q[1], cell * .62, 0, 7); ctx.fill(); } }
+    });
+  }
+  // 기물
+  for (i = 0; i < 90; i++) {
+    p = board[i]; if (!p) continue;
+    var side = p > 0 ? 0 : 1, ty = p > 0 ? p : -p, q = px(i), r = cell * RAD[ty];
+    octa(q[0] + 1, q[1] + 2, r); ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.fill();
+    octa(q[0], q[1], r); ctx.fillStyle = '#f7e7c0'; ctx.fill();
+    ctx.lineWidth = Math.max(2, cell / (ty === 1 ? 9 : 13)); ctx.strokeStyle = COLS[side]; ctx.stroke();
+    ctx.fillStyle = COLS[side];
+    ctx.font = '700 ' + Math.round(r * 1.25) + 'px "Noto Serif CJK KR","Noto Serif KR","Noto Serif CJK SC","Malgun Gothic",serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(CHARS[side][ty], q[0], q[1] + r * 0.06);
+    if (i === selected) { octa(q[0], q[1], r + 3); ctx.strokeStyle = '#ffb300'; ctx.lineWidth = Math.max(3, cell / 10); ctx.stroke(); }
+  }
+  // 이동 가능 표시
+  for (i = 0; i < selMoves.length; i++) {
+    var to = selMoves[i], qq = px(to);
+    ctx.beginPath();
+    if (board[to]) { ctx.arc(qq[0], qq[1], cell * .46, 0, 7); ctx.strokeStyle = '#e0261c'; ctx.lineWidth = Math.max(3, cell / 10); ctx.stroke(); }
+    else { ctx.arc(qq[0], qq[1], cell * .15, 0, 7); ctx.fillStyle = 'rgba(20,130,60,.85)'; ctx.fill(); }
+  }
+}
+
+/* ---------- 시작 ---------- */
+/* 서비스워커: 오프라인 저장 + 강력 엔진에 필요한 격리 헤더 추가 (첫 방문 시 한 번 새로고침) */
+if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+  navigator.serviceWorker.register('sw.js').then(function (reg) {
+    if (!navigator.serviceWorker.controller) {
+      var go = function () { try { if (!sessionStorage.getItem('jg_coi')) { sessionStorage.setItem('jg_coi', '1'); location.reload(); } } catch (e) {} };
+      if (reg.active) go(); else navigator.serviceWorker.addEventListener('controllerchange', go);
+    }
+  }).catch(function () {});
+}
+makeWorker();
+loadFSF();
+initPosition(2, 2); aiSide = 1;
+resize();
+setStatus('설정 후 대국 시작');
+})();
+</script>
+</body>
+</html>
