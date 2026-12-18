@@ -94,14 +94,17 @@ select{flex:1;min-width:0;min-height:38px;border-radius:10px;border:1px solid #6
 
 <div id="setup" class="overlay on">
   <div class="card">
-    <h1>Honey의 외통장기 <small>v1.02</small></h1>
+    <h1>Honey의 외통장기 <small>v1.03</small></h1>
     <p class="eng" id="engInfo"></p>
     <div class="r"><span class="lab">내 진영</span>
       <div class="seg" id="segSide"><button data-v="0" class="on">초 선공</button><button data-v="1">한 후공</button></div></div>
     <div class="r"><span class="lab">내 위치</span>
       <div class="seg" id="segPos"><button data-v="1" class="on">위쪽</button><button data-v="0">아래쪽</button></div></div>
     <div class="r"><span class="lab">생각시간</span>
-      <div class="seg" id="segTime"><button data-v="4">4초</button><button data-v="8">8초</button><button data-v="12" class="on">12초</button></div></div>
+      <select id="selTime"></select></div>
+    <div class="r"><span class="lab">동수금지</span>
+      <div class="seg" id="segRep"><button data-v="0">끔</button><button data-v="2">2회</button><button data-v="3" class="on">3회</button><button data-v="4">4회</button></div></div>
+    <p class="hint">AI만 적용 · 같은 모양이 그 횟수째 나오는 수 금지 (장군은 예외)</p>
     <div class="r"><span class="lab">빅장</span>
       <div class="seg" id="segBik"><button data-v="0" class="on">없음</button><button data-v="1">있음</button><button data-v="2">무관</button></div></div>
     <p class="hint" id="bikNote"></p>
@@ -626,6 +629,25 @@ function mateAtt(n) {
   return 0;
 }
 
+/* 동수 금지: 같은 판 모양이 n번째 나오게 되는 수를 뺀다 (장군 부르는 수는 예외) */
+var repLimit = 0;
+function repFilter(moves, n) {
+  if (!n || moves.length < 2) return moves;
+  var out = [], me = stm;
+  for (var i = 0; i < moves.length; i++) {
+    makeMove(moves[i]);
+    var ok = true;
+    if (!attacked(kingPos[stm], me)) {
+      var c = 1;
+      for (var k = sp - 2; k >= 0; k -= 2) if (hlS[k] === hLo && hhS[k] === hHi) c++;
+      if (c >= n) ok = false;
+    }
+    unmake();
+    if (ok) out.push(moves[i]);
+  }
+  return out.length ? out : moves;
+}
+
 /* 메인 진입점. 반환 {move, score, depth, mate} */
 function think(ms, onProgress) {
   var t0 = Date.now();
@@ -636,6 +658,7 @@ function think(ms, onProgress) {
     for (var z = 0; z < root.length; z++) { makeMove(root[z]); var bk = facing(); unmake(); if (!bk) nb.push(root[z]); }
     if (nb.length) root = nb;
   }
+  root = repFilter(root, repLimit);
   if (root.length === 0) return { move: 0, score: -MATE, depth: 0 };
   if (root.length === 1) return { move: root[0], score: 0, depth: 0 };
   killers.fill(0);
@@ -707,7 +730,7 @@ var CHARS = [['', '楚', '車', '包', '馬', '象', '士', '卒'], ['', '漢', 
 var RAD = [0, 0.47, 0.42, 0.42, 0.385, 0.385, 0.35, 0.33];
 var COLS = ['#0d6b3a', '#b3202a'];
 
-var userSide = 0, myForm = 2, oppForm = -1, firstPick = false, pickingFirst = false, bikSel = 0, posTop = true, thinkSec = 12;
+var userSide = 0, myForm = 2, oppForm = -1, firstPick = false, pickingFirst = false, bikSel = 0, posTop = true, thinkSec = 12, repSel = 3;
 var lastRec = null, curSaved = false, replaying = false, gSide = 0, gTop = true;
 var over = false, thinking = false, token = 0, thinkStart = 0, tmr = 0, aiDepth = 0, aiPhase = '';
 var selected = -1, selMoves = [], legalCache = [], lastMove = -1, flip = false;
@@ -716,12 +739,13 @@ var worker = null, workerOK = true;
 /* ---------- 설정 화면 ---------- */
 (function fill() {
   var a = $('selMine'), b = $('selOpp'), i;
+  for (i = 1; i <= 12; i++) $('selTime').add(new Option('AI ' + i + '초', i));
   for (i = 0; i < 4; i++) { a.add(new Option('나 ' + NAMES[i], i)); }
   b.add(new Option('AI 랜덤', -1));
   for (i = 0; i < 4; i++) { b.add(new Option('AI ' + NAMES[i], i)); }
   try {
     var s = JSON.parse(localStorage.getItem('jg_set') || 'null');
-    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; firstPick = !!s.first; bikSel = s.bik | 0; if (s.pos !== undefined) posTop = !!s.pos; if (s.tm) { thinkSec = s.tm | 0; THINK_MS = thinkSec * 1000; } }
+    if (s) { userSide = s.side | 0; a.value = s.mine; b.value = s.opp; firstPick = !!s.first; bikSel = s.bik | 0; if (s.pos !== undefined) posTop = !!s.pos; if (s.tm) { thinkSec = Math.max(1, Math.min(12, s.tm | 0)); THINK_MS = thinkSec * 1000; } if (s.rep !== undefined) repSel = s.rep | 0; }
     lastRec = JSON.parse(localStorage.getItem('jg_last') || 'null');
   } catch (e) {}
   if (!a.value) a.value = 2;
@@ -738,8 +762,9 @@ function syncSeg() {
   for (var k = 0; k < pp.length; k++) pp[k].className = ((+pp[k].getAttribute('data-v') === 1) === posTop) ? 'on' : '';
   var t = $('bFirst');
   t.textContent = firstPick ? '켜짐' : '꺼짐';
-  var tt = $('segTime').children;
-  for (var q = 0; q < tt.length; q++) tt[q].className = (+tt[q].getAttribute('data-v') === thinkSec) ? 'on' : '';
+  $('selTime').value = thinkSec;
+  var rr = $('segRep').children;
+  for (var q = 0; q < rr.length; q++) rr[q].className = (+rr[q].getAttribute('data-v') === repSel) ? 'on' : '';
   t.className = 'tog' + (firstPick ? ' on' : '') + (userSide === 0 ? ' dim' : '');
 }
 $('segPos').addEventListener('click', function (e) {
@@ -747,10 +772,11 @@ $('segPos').addEventListener('click', function (e) {
   if (v === null || v === undefined) return;
   posTop = (+v === 1); syncSeg();
 });
-$('segTime').addEventListener('click', function (e) {
+$('selTime').addEventListener('change', function () { thinkSec = +this.value; THINK_MS = thinkSec * 1000; });
+$('segRep').addEventListener('click', function (e) {
   var v = e.target.getAttribute && e.target.getAttribute('data-v');
   if (v === null || v === undefined) return;
-  thinkSec = +v; THINK_MS = thinkSec * 1000; syncSeg();
+  repSel = +v; syncSeg();
 });
 $('segBik').addEventListener('click', function (e) {
   var v = e.target.getAttribute && e.target.getAttribute('data-v');
@@ -765,7 +791,7 @@ $('segSide').addEventListener('click', function (e) {
 });
 $('bStart').addEventListener('click', function () {
   myForm = +$('selMine').value; oppForm = +$('selOpp').value;
-  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm, first: firstPick, bik: bikSel, pos: posTop ? 1 : 0, tm: thinkSec })); } catch (e) {}
+  try { localStorage.setItem('jg_set', JSON.stringify({ side: userSide, mine: myForm, opp: oppForm, first: firstPick, bik: bikSel, pos: posTop ? 1 : 0, tm: thinkSec, rep: repSel })); } catch (e) {}
   $('setup').className = 'overlay';
   newGame();
 });
@@ -781,7 +807,7 @@ function makeWorker() {
   try {
     var src = ENG + "\nself.onmessage=function(e){var d=e.data;" +
       "if(d.type==='new'){ttClear();return;}" +
-      "if(d.type==='think'){initPosition(d.fc,d.fh);aiSide=d.ai;bikMode=d.bik|0;for(var i=0;i<d.moves.length;i++)makeMove(d.moves[i]);" +
+      "if(d.type==='think'){initPosition(d.fc,d.fh);aiSide=d.ai;bikMode=d.bik|0;repLimit=d.rep|0;for(var i=0;i<d.moves.length;i++)makeMove(d.moves[i]);" +
       "var r=think(d.time,function(f){self.postMessage({type:'p',phase:f.phase,depth:f.depth});});" +
       "self.postMessage({type:'done',tk:d.tk,move:r.move,score:r.score,depth:r.depth,mate:!!r.mate});}};";
     var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
@@ -804,7 +830,7 @@ function newGame() {
   msAI = 0; msMe = 0; lastTick = Date.now(); gameOn = true;
   var opp = oppForm < 0 ? ((Math.random() * 4) | 0) : oppForm;
   if (userSide === 0) { fcCur = myForm; fhCur = opp; } else { fhCur = myForm; fcCur = opp; }
-  bikMode = bikSel;
+  bikMode = bikSel; repLimit = repSel;
   initPosition(fcCur, fhCur);
   initFen = toFen();
   aiSide = 1 - userSide;
@@ -943,6 +969,7 @@ function fsfThink(tk) {
     keep = all.filter(function (x) { makeMove(x); var f = facing(); unmake(); return !f; });
     if (!keep.length) keep = all;
   }
+  keep = repFilter(keep, repLimit);
   var L = keep.map(uci);
   var want = bikMode === 0 ? 'janggi-nobik' : 'janggi-free';
   if (fsfVar !== want) { fsfVar = want; fsf.postMessage('setoption name UCI_Variant value ' + want); }
@@ -969,7 +996,7 @@ function builtinThink(tk) {
   var moves = Array.prototype.slice.call(stackM, 0, sp);
   if (workerOK && !worker) makeWorker();
   if (worker) {
-    worker.postMessage({ type: 'think', tk: tk, fc: fcCur, fh: fhCur, ai: aiSide, bik: bikMode, moves: moves, time: THINK_MS });
+    worker.postMessage({ type: 'think', tk: tk, fc: fcCur, fh: fhCur, ai: aiSide, bik: bikMode, rep: repLimit, moves: moves, time: THINK_MS });
   } else {
     setTimeout(function () { fallbackThink(tk); }, 60);
   }
